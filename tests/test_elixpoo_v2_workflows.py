@@ -57,6 +57,12 @@ def test_workflow_yaml_is_parseable() -> None:
             assert isinstance(yaml.safe_load(path.read_text()), dict), path
 
 
+def _declared_secrets(name: str) -> dict:
+    workflow = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+    # PyYAML reads the bare `on:` key as boolean True.
+    return workflow[True]["workflow_call"].get("secrets") or {}
+
+
 def test_reusable_workflow_secrets_avoid_reserved_names() -> None:
     # GitHub refuses to start a caller whose called workflow declares a
     # `workflow_call` secret named github_token (it collides with the built-in
@@ -69,3 +75,16 @@ def test_reusable_workflow_secrets_avoid_reserved_names() -> None:
         assert secrets, f"{name} declares no workflow_call secrets"
         for secret in secrets:
             assert not str(secret).upper().startswith("GITHUB_"), f"{name}: secret {secret} is reserved"
+
+
+def test_callers_pass_exactly_the_secrets_their_reusable_declares() -> None:
+    for folder in (ROOT / ".github/workflows", ROOT / "distribution/workflows"):
+        for name in CALLERS:
+            workflow = yaml.safe_load((folder / name).read_text())
+            for job in workflow["jobs"].values():
+                target = job["uses"].split("/")[-1].split("@")[0]
+                declared = _declared_secrets(target)
+                passed = set(job.get("secrets") or {})
+                required = {key for key, spec in declared.items() if (spec or {}).get("required")}
+                assert passed <= set(declared), (folder.name, name, passed - set(declared))
+                assert required <= passed, (folder.name, name, required - passed)
