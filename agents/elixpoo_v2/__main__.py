@@ -18,6 +18,7 @@ from agents.elixpoo_v2.core import (
     authorize_action,
     coding_refusal,
     contains_exact_mention,
+    is_own_post,
     event_key,
     has_marker,
     is_coding_request,
@@ -173,6 +174,10 @@ async def mention_one(api, router, event: dict, config: dict, project=None) -> d
     repository = _repository(event)
     owner, repo = repository.split("/", 1)
     scope, subject, request, number = _mention_subject(event)
+    # elixpoo posts with a personal token, so its own comments start this
+    # workflow again. Never answer them, or it replies to itself in a loop.
+    if is_own_post(request):
+        return {"status": "ignored", "reason": "own post"}
     if not contains_exact_mention(request):
         return {"status": "ignored", "reason": "no exact @elixpoo mention"}
     comments = await api.get_issue_comments(owner, repo, number)

@@ -10,6 +10,8 @@ from agents.elixpoo_v2.core import (
     authorize_action,
     coding_refusal,
     contains_exact_mention,
+    is_own_post,
+    public_body,
     is_coding_request,
     permission_tier,
     restrict_to_allowlists,
@@ -33,6 +35,34 @@ def test_exact_mention_and_comment_routing() -> None:
     assert not contains_exact_mention("@elixpoo-helper")
     assert route_comment({"pull_request": {"url": "x"}}) == "pull_request"
     assert route_comment({}) == "issue"
+
+
+def test_own_posts_never_trigger_a_reply() -> None:
+    body = public_body("Triage summary.", "mention", "k")
+    assert is_own_post(body)
+    assert not contains_exact_mention(body)
+    assert not is_own_post("@elixpoo please summarize")
+
+
+def test_mention_one_ignores_own_post() -> None:
+    import asyncio
+
+    from agents.elixpoo_v2.__main__ import mention_one
+
+    body = public_body("Hello @elixpoo", "mention", "k")
+    event = {
+        "repository": {"full_name": "o/r"},
+        "issue": {"number": 1, "title": "t", "body": ""},
+        "comment": {"id": 2, "body": body},
+    }
+    result = asyncio.run(mention_one(None, None, event, {}))
+    assert result == {"status": "ignored", "reason": "own post"}
+
+
+def test_mention_callers_skip_own_posts() -> None:
+    for folder in (".github/workflows", "distribution/workflows"):
+        text = (ROOT / folder / "elixpoo-mentions.yml").read_text()
+        assert "'<!-- elixpoo:'" in text
 
 
 def test_permission_tiers_and_authorization() -> None:
