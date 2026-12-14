@@ -401,7 +401,18 @@ async def merge_memory_one(api, gist_api, router, event: dict, gist_id: str) -> 
         follow_up="follow-up" in text or "follow up" in text,
     )
     changed = await remember_merge(RevisionedGist(gist_api, gist_id), record)
-    return {"status": "complete", "changed": changed, "idempotency_key": record.idempotency_key}
+    announced = False
+    if changed:
+        from agents.elixpoo_v2.discord import announce_merge
+
+        private = bool((event.get("repository") or {}).get("private", True))
+        announced = await announce_merge(record, private=private)
+    return {
+        "status": "complete",
+        "changed": changed,
+        "announced": announced,
+        "idempotency_key": record.idempotency_key,
+    }
 
 
 async def _run(mode: str) -> int:
