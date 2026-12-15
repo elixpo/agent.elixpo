@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx
 from agents.elixpoo_v2.welcome import DISCORD_INVITE, should_welcome, sweep, welcome_body
 
 
@@ -65,3 +66,20 @@ def test_dry_run_and_limit_post_nothing_extra() -> None:
     result = asyncio.run(sweep(api, dry_run=True, limit=2))
     assert result["posted"] == ["sketch.elixpo#0", "sketch.elixpo#1"]
     assert api.posted == []
+
+
+class RefusingAPI(FakeAPI):
+    async def create_issue_comment(self, owner, repo, number, body):
+        if number == 5:
+            request = httpx.Request("POST", "https://api.github.com/x")
+            raise httpx.HTTPStatusError(
+                "no", request=request, response=httpx.Response(403, request=request, text="Forbidden")
+            )
+        return await super().create_issue_comment(owner, repo, number, body)
+
+
+def test_a_refused_post_does_not_stop_the_sweep() -> None:
+    api = RefusingAPI([_item("someone", 5), _item("other", 6)])
+    result = asyncio.run(sweep(api))
+    assert result["posted"] == ["sketch.elixpo#6"]
+    assert result["failed"][0].startswith("sketch.elixpo#5: 403")

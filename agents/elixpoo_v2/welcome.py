@@ -14,6 +14,7 @@ import json
 import os
 from typing import Any
 
+import httpx
 import structlog
 
 from agents.elixpoo_v2.core import has_marker, public_body
@@ -88,6 +89,7 @@ async def open_pull_requests(api, owner: str = OWNER, pages: int = 3) -> list[di
 
 async def sweep(api, *, owner: str = OWNER, dry_run: bool = False, limit: int = MAX_POSTS_PER_RUN) -> dict:
     posted: list[str] = []
+    failed: list[str] = []
     skipped = 0
     for item in await open_pull_requests(api, owner):
         if len(posted) >= limit:
@@ -104,9 +106,16 @@ async def sweep(api, *, owner: str = OWNER, dry_run: bool = False, limit: int = 
             continue
         body = welcome_body(repository, str(item["user"]["login"]), number)
         if not dry_run:
-            await api.create_issue_comment(owner, repository, number, body)
+            try:
+                await api.create_issue_comment(owner, repository, number, body)
+            except httpx.HTTPStatusError as exc:
+                # One repository refusing the token must not stop the rest of the sweep.
+                reason = f"{exc.response.status_code} {exc.response.text[:200]}"
+                log.warning("elixpoo_v2.welcome.post_failed", pull=f"{repository}#{number}", reason=reason)
+                failed.append(f"{repository}#{number}: {reason}")
+                continue
         posted.append(f"{repository}#{number}")
-    return {"dry_run": dry_run, "posted": posted, "skipped_team_or_bot": skipped}
+    return {"dry_run": dry_run, "posted": posted, "failed": failed, "skipped_team_or_bot": skipped}
 
 
 async def _main(dry_run: bool) -> int:
@@ -122,7 +131,8 @@ async def _main(dry_run: bool) -> int:
     finally:
         await api.close()
     print(json.dumps(result, indent=2))
-    return 0
+    # Fail the run only when nothing could be posted, so a broken token is visible.
+    return 1 if result["failed"] and not result["posted"] else 0
 
 
 def main() -> None:
