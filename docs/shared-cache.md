@@ -11,12 +11,25 @@ squad or skips a safety gate.
 1. Create a **secret** Gist owned by the account behind `ELIXPOO_GIST_AGENTIC_TOKEN`.
    Give it one file, `elixpoo-model-cache.json`, containing
    `{"schema_version": 1, "entries": {}}`.
-2. Save the Gist ID as the Actions **variable** `ELIXPOO_CACHE_GIST_ID`. It is
-   an identifier, not a credential.
+2. Save the Gist ID as the **organization** Actions variable
+   `ELIXPOO_CACHE_GIST_ID`, visible to all repositories. It is an identifier,
+   not a credential.
 3. Workflows that should share the cache need both `ELIXPOO_GIST_AGENTIC_TOKEN`
    and `ELIXPOO_CACHE_GIST_ID` in their environment. `discussions.yml` and
-   `cache-janitor.yml` already have them. A run without them still uses a
-   per-run in-memory cache.
+   `cache-janitor.yml` have them. The triage, mention and review reusable
+   workflows take an optional `gist_token` secret, which the distributed callers
+   pass. A run without them still uses a per-run in-memory cache.
+
+The reusable workflows pass the Gist ID only when the calling repository is
+public (`github.event.repository.private == false`). A secret Gist is readable
+by anyone who has its ID, and Actions logs show variable values, so private
+repositories stay on the per-run cache. Runs started by fork pull requests get
+no secrets and also stay on the per-run cache.
+
+Only namespaces listed in `config/cache.yaml` are cached. Mentions and reviews
+answer through the `repository_agent` role, which is deliberately not listed:
+its drafts are stored before the safety check runs, so a rejected draft would
+sit in the Gist. For those two workflows only the `safety` verdicts are shared.
 
 Keep this Gist separate from `ELIXPOO_FOLLOWUP_GIST_ID`, so cache churn never
 conflicts with follow-up or Discussion memory writes.

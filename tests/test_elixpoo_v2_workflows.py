@@ -88,3 +88,18 @@ def test_callers_pass_exactly_the_secrets_their_reusable_declares() -> None:
                 required = {key for key, spec in declared.items() if (spec or {}).get("required")}
                 assert passed <= set(declared), (folder.name, name, passed - set(declared))
                 assert required <= passed, (folder.name, name, required - passed)
+
+
+CACHED = ("elixpoo-triage-reusable.yml", "elixpoo-mention-reusable.yml", "elixpoo-review-reusable.yml")
+
+
+def test_shared_cache_is_optional_and_never_reaches_private_repositories() -> None:
+    for name in CACHED:
+        assert _declared_secrets(name)["gist_token"] == {"required": False}, name
+        text = (ROOT / ".github/workflows" / name).read_text()
+        # Fails closed: a missing `private` field must not count as public.
+        assert (
+            "ELIXPOO_CACHE_GIST_ID: ${{ github.event.repository.private == false "
+            "&& vars.ELIXPOO_CACHE_GIST_ID || '' }}"
+        ) in text, name
+        assert "ELIXPOO_GIST_AGENTIC_TOKEN: ${{ secrets.gist_token }}" in text, name

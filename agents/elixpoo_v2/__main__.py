@@ -41,6 +41,14 @@ def _event() -> dict[str, Any]:
     return json.loads(Path(path).read_text()) if path else {}
 
 
+def _from_fork(event: dict) -> bool:
+    """True when the event's pull request comes from a different repository."""
+    pull = event.get("pull_request") or {}
+    head = ((pull.get("head") or {}).get("repo") or {}).get("full_name")
+    base = ((pull.get("base") or {}).get("repo") or {}).get("full_name")
+    return bool(head and base and head != base)
+
+
 def _repository(event: dict) -> str:
     value = str((event.get("repository") or {}).get("full_name") or os.getenv("GITHUB_REPOSITORY", ""))
     if value.count("/") != 1:
@@ -424,6 +432,12 @@ async def _run(mode: str) -> int:
     config = _config(settings.root)
     token = settings.github.token
     if not token or not settings.pollinations.api_key:
+        if _from_fork(event):
+            # GitHub gives runs started by a fork pull request no secrets, so
+            # there is nothing Elixpoo can do here; skip instead of failing.
+            log.info("elixpoo_v2.skipped_fork_without_credentials", mode=mode)
+            print(json.dumps({"status": "skipped", "reason": "fork pull request without credentials"}))
+            return 0
         log.error("elixpoo_v2.missing_credentials", mode=mode)
         return 1
     api = GitHubAPI.from_token(token)

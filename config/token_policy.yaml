@@ -26,7 +26,13 @@ restricted_secrets:
     - cache-janitor.yml
     - discussions.yml
     - elixpo-ci.yml
+    - elixpoo-mention-reusable.yml
+    - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
+    - elixpoo-review-reusable.yml
+    - elixpoo-review.yml
+    - elixpoo-triage-reusable.yml
+    - elixpoo-triage.yml
     - gist-custodian.yml
   ELIXPOO_GITHUB_ROLLOUT_TOKEN:
     - repository-standard-audit.yml
