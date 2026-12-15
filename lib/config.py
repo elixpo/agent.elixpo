@@ -85,6 +85,7 @@ class FollowupSettings(BaseSettings):
 
     gist_token: str = Field(default="", validation_alias="ELIXPOO_GIST_AGENTIC_TOKEN")
     gist_id: str = Field(default="", validation_alias="ELIXPOO_FOLLOWUP_GIST_ID")
+    cache_gist_id: str = Field(default="", validation_alias="ELIXPOO_CACHE_GIST_ID")
     ttl_days: int = Field(default=360, ge=60, le=360, validation_alias="ELIXPO_FOLLOWUP_TTL_DAYS")
 
 
