@@ -26,7 +26,13 @@ def _structured(response, schema, name: str):
     if not calls:
         raise ValueError(f"{name} returned no structured result")
     try:
-        return schema.model_validate_json(calls[0].function.arguments)
+        data = json.loads(calls[0].function.arguments)
+        if isinstance(data, dict):
+            # Small models sometimes echo an evidence key (e.g. "kind") next to the
+            # schema fields. Drop unknown top-level keys; values are still validated
+            # strictly and labels still pass the allowlist afterwards.
+            data = {key: value for key, value in data.items() if key in schema.model_fields}
+        return schema.model_validate(data)
     except (ValidationError, json.JSONDecodeError) as exc:
         raise ValueError(f"invalid {name}: {exc}") from exc
 

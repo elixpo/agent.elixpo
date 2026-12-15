@@ -178,3 +178,18 @@ def test_merge_summary_is_deterministic() -> None:
     assert cli.merge_summary(pull) == "fix: quiet triage. Stops duplicate comments."
     assert cli.merge_summary({"title": "t", "body": None}) == "t"
     assert len(cli.merge_summary({"title": "x" * 900})) == 600
+
+
+def test_structured_result_ignores_echoed_evidence_keys() -> None:
+    from types import SimpleNamespace
+
+    from agents.elixpoo_v2.model import _structured
+
+    args = '{"kind": "issue", "labels": ["bug"], "needs_human": false, "human_message": ""}'
+    call = SimpleNamespace(function=SimpleNamespace(arguments=args))
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=[call]))])
+    assert _structured(response, Classification, "record_classification").labels == ("bug",)
+    bad = SimpleNamespace(function=SimpleNamespace(arguments='{"labels": "not-a-list", "needs_human": "maybe"}'))
+    response.choices[0].message.tool_calls = [bad]
+    with pytest.raises(ValueError):
+        _structured(response, Classification, "record_classification")
