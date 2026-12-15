@@ -1,7 +1,6 @@
 schema_version: 1
 restricted_secrets:
   ELIXPOO_GITHUB_AGENTIC_TOKEN:
-    - copyright-year.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
     - elixpoo-pr-welcome.yml
