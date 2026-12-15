@@ -60,7 +60,6 @@ export const IDEA_FACTS: Record<string, [number, string, string]> = {
 };
 
 const BRAND = "https://elixpo.com/brand/icons";
-const LUMI_ICON = "https://falera.elixpo.com/lumi/wave.webp";
 const ELIXPO_ICON = `${BRAND}/elixpo.com.webp`;
 
 // Look of each project: logo, colour and emoji. Keys match PROJECTS.
@@ -135,10 +134,10 @@ interface Card {
   footer?: string;
 }
 
-/** One consistent card: Lumi as the author, a coloured edge, optional logo, fields and a timestamp. */
+/** One consistent card: Elixpo as the author, a coloured edge, optional logo, fields and a timestamp. */
 export function card(c: Card): Json {
   return {
-    author: { name: "Lumi", icon_url: LUMI_ICON },
+    author: { name: "Elixpo", icon_url: ELIXPO_ICON },
     title: c.title.slice(0, 256),
     url: c.url,
     description: c.description?.slice(0, 4096),
@@ -298,9 +297,9 @@ export function helpReply(): Json {
   ];
   return {
     embeds: [card({
-      title: "👋 Hi, I'm Lumi",
-      description: "Elixpo's helper. I only read public data and never change anything.",
-      thumbnail: LUMI_ICON,
+      title: "👋 Hi from Elixpo",
+      description: "Elixpo's server assistant. It only reads public data and never changes anything.",
+      thumbnail: ELIXPO_ICON,
       fields: cmds.map(([name, value]) => ({ name, value })),
     })],
     flags: 64,

@@ -37,7 +37,8 @@ def _client(seen: list, status: int = 204) -> httpx.AsyncClient:
 def test_message_links_the_pull_request_and_pings_nobody() -> None:
     message = changelog_message(_record(release=True))
     embed = message["embeds"][0]
-    assert message["username"] == "Lumi"
+    # No name override: the webhook posts as the one Elixpo app identity.
+    assert "username" not in message
     assert message["allowed_mentions"] == {"parse": []}
     assert embed["url"] == "https://github.com/elixpo/repo/pull/7"
     assert embed["title"] == "#7 Fix metadata"

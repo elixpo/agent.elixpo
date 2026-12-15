@@ -37,7 +37,6 @@ def changelog_message(record: MergeRecord) -> dict:
     if tags:
         footer += " · " + ", ".join(tags)
     return {
-        "username": "Lumi",
         "allowed_mentions": {"parse": []},
         "embeds": [
             {
