@@ -184,3 +184,77 @@ def test_cache_backends():
 
     assert cache_key("emb", "abc") == cache_key("emb", "abc")
     assert cache_key("emb", "abc") != cache_key("emb", "xyz")
+
+
+def test_dedup_block_first_repeat_changed_and_isolated():
+    from rtk.dedup import ContextDeduper
+
+    deduper = ContextDeduper()
+    other = ContextDeduper()
+    original = "def add(a, b):\n    return a + b\n"
+
+    assert deduper.dedup_block("path/to/file.py", original, turn=2) == original
+    assert (
+        deduper.dedup_block("path/to/file.py", original, turn=3)
+        == "[unchanged: path/to/file.py, sent in turn 2]"
+    )
+
+    # One-character change must resend in full and update turn reference
+    modified = "def add(a, b):\n    return a + c\n"
+    assert deduper.dedup_block("path/to/file.py", modified, turn=4) == modified
+    assert (
+        deduper.dedup_block("path/to/file.py", modified, turn=5)
+        == "[unchanged: path/to/file.py, sent in turn 4]"
+    )
+
+    # State lives per instance (no globals)
+    assert other.dedup_block("path/to/file.py", original, turn=1) == original
+
+
+def test_dedup_messages_never_replaces_system_or_latest_user():
+    from rtk.dedup import ContextDeduper
+    from rtk.models import Message
+
+    deduper = ContextDeduper()
+
+    turn1 = deduper.dedup_messages(
+        [
+            Message(role="system", content="You are a concise assistant."),
+            Message(role="user", content="Context block A"),
+        ],
+        turn=1,
+    )
+    assert [m.content for m in turn1] == [
+        "You are a concise assistant.",
+        "Context block A",
+    ]
+
+    # Exact same system and latest user messages stay intact
+    turn2_same = deduper.dedup_messages(
+        [
+            Message(role="system", content="You are a concise assistant."),
+            Message(role="user", content="Context block A"),
+        ],
+        turn=2,
+    )
+    assert [m.content for m in turn2_same] == [
+        "You are a concise assistant.",
+        "Context block A",
+    ]
+
+    # Once a newer user message appears, the earlier user block is deduplicated,
+    # while system and the latest user message remain intact
+    turn3 = deduper.dedup_messages(
+        [
+            Message(role="system", content="You are a concise assistant."),
+            Message(role="user", content="Context block A"),
+            Message(role="assistant", content="Understood."),
+            Message(role="user", content="Now explain line 1."),
+        ],
+        turn=3,
+    )
+    assert turn3[0].content == "You are a concise assistant."
+    assert turn3[1].content == "[unchanged: user:1, sent in turn 1]"
+    assert turn3[2].content == "Understood."
+    assert turn3[3].content == "Now explain line 1."
+
