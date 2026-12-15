@@ -3,6 +3,7 @@ restricted_secrets:
   ELIXPOO_GITHUB_AGENTIC_TOKEN:
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
+    - elixpoo-pr-welcome.yml
     - elixpoo-review.yml
     - elixpoo-triage.yml
     - gist-custodian.yml
