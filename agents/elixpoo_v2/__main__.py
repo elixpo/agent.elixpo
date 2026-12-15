@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ from agents.elixpoo_v2.core import (
     validate_allowlists,
 )
 from agents.elixpoo_v2.memory import MergeRecord, remember_merge
-from agents.elixpoo_v2.model import classify, plan_response, review_pull, safety_check, summarize_merge
+from agents.elixpoo_v2.model import classify, plan_response, review_pull, safety_check
 from agents.elixpoo_v2.project import ProjectRecords
 
 log = structlog.get_logger()
@@ -94,6 +95,10 @@ async def triage_one(api, router, event: dict, config: dict, project=None) -> di
     subject = event.get("pull_request") or event.get("issue") or {}
     number = int(subject["number"])
     kind = "pull-request" if event.get("pull_request") else "issue"
+    if is_bot_author(subject.get("user")):
+        # Rollout, Dependabot and elixpoo's own items need no classification;
+        # skipping them here saves a model call per bot pull request.
+        return {"status": "skipped", "reason": "bot-authored item", "number": number}
     allowed_labels, fields = _allowlists(config)
     result = await classify(
         router,
@@ -296,6 +301,9 @@ async def review_one(api, router, event: dict) -> dict:
     head_sha = str((pull.get("head") or {}).get("sha") or "")
     if is_bot_author(pull.get("user")):
         return {"status": "skipped", "reason": "bot-authored pull request", "head_sha": head_sha}
+    if pull.get("draft"):
+        # ready_for_review starts the review once the author marks it ready.
+        return {"status": "skipped", "reason": "draft pull request", "head_sha": head_sha}
     reviews = await api.get_pull_reviews(owner, repo, number)
     if any(review_marker(head_sha) in str(item.get("body") or "") for item in reviews):
         return {"status": "duplicate", "head_sha": head_sha}
@@ -374,6 +382,19 @@ async def review_one(api, router, event: dict) -> dict:
     }
 
 
+def merge_summary(pull: dict) -> str:
+    """Deterministic merge summary: the title plus the first paragraph of the body.
+
+    Merge memory runs on every merged pull request, so it does not spend a model call.
+    """
+    title = " ".join(str(pull.get("title") or "").split())
+    body = re.sub(r"<!--.*?-->", "", str(pull.get("body") or ""), flags=re.S)
+    first = next((part for part in re.split(r"\n\s*\n", body) if part.strip()), "")
+    first = " ".join(first.split())
+    text = f"{title}. {first}" if first else title
+    return text[:600]
+
+
 async def merge_memory_one(api, gist_api, router, event: dict, gist_id: str) -> dict:
     from lib.github.gists import RevisionedGist
 
@@ -388,15 +409,7 @@ async def merge_memory_one(api, gist_api, router, event: dict, gist_id: str) -> 
     changed_areas = tuple(
         sorted({str(item.get("filename") or "").split("/", 1)[0] for item in files if item.get("filename")})
     )
-    summary = await summarize_merge(
-        router,
-        {
-            "title": pull.get("title"),
-            "body": pull.get("body"),
-            "labels": labels,
-            "files": [item.get("filename") for item in files],
-        },
-    )
+    summary = merge_summary(pull)
     text = f"{pull.get('title', '')}\n{pull.get('body', '')}\n{' '.join(labels)}".casefold()
     record = MergeRecord(
         idempotency_key=f"{repository}#{number}:{pull.get('merge_commit_sha')}",
@@ -440,7 +453,9 @@ async def _run(mode: str) -> int:
     event = _event()
     config = _config(settings.root)
     token = settings.github.token
-    if not token or not settings.pollinations.api_key:
+    # Merge memory is fully deterministic, so it needs no Pollinations key.
+    needs_model = mode != "merge-memory"
+    if not token or (needs_model and not settings.pollinations.api_key):
         if _from_fork(event):
             # GitHub gives runs started by a fork pull request no secrets, so
             # there is nothing Elixpoo can do here; skip instead of failing.

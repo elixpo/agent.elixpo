@@ -15,7 +15,6 @@ restricted_secrets:
     - elixpoo-review.yml
     - elixpoo-triage.yml
     - repository-standard-audit.yml
-    - rollout-prs.yml
   ELIXPOO_GITHUB_DISCUSSIONS_TOKEN:
     - discussions.yml
   ELIXPOO_GITHUB_PROJECT_TOKEN:

@@ -19,11 +19,8 @@ roles:
   # project-management classification
   triage:        { model: openai/gpt-5.4-nano }        # cheap, free-tier, reliable forced tool calls
 
-  # merged-change summaries
-  summarize:     { model: openai/gpt-5.4-nano }        # free-tier, 400k ctx
-
   # exact mentions and COMMENT-only reviews
-  repository_agent: { model: deepseek/deepseek-v4.1-flash-1017 }  # free-tier, 1M ctx; mention answers and reviews
+  repository_agent: { model: openai/gpt-5.4-nano }  # free-tier, 400k ctx; not a reasoning model, so forced tool calls fit in max_tokens  # free-tier, 1M ctx; mention answers and reviews
 
   # GitHub Discussions
   discussions:   { model: openai/gpt-5.4-nano }
