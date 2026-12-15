@@ -90,6 +90,26 @@ def test_callers_pass_exactly_the_secrets_their_reusable_declares() -> None:
                 assert required <= passed, (folder.name, name, required - passed)
 
 
+def test_followup_gist_id_is_a_variable_input_never_a_secret() -> None:
+    # The Gist ID is configured as an Actions variable. Reading it from
+    # `secrets` yields an empty string, and merge memory then stops before
+    # writing anything.
+    for folder in (ROOT / ".github/workflows", ROOT / "distribution/workflows"):
+        for path in folder.glob("*.yml"):
+            text = path.read_text()
+            assert "secrets.ELIXPOO_FOLLOWUP_GIST_ID" not in text, path
+            assert "secrets.gist_id" not in text, path
+        caller = yaml.safe_load((folder / "elixpoo-merge-memory.yml").read_text())
+        job = caller["jobs"]["remember"]
+        assert job["with"]["gist_id"] == "${{ vars.ELIXPOO_FOLLOWUP_GIST_ID }}", folder
+        assert "gist_id" not in (job.get("secrets") or {}), folder
+
+    reusable = yaml.safe_load((ROOT / ".github/workflows/elixpoo-merge-memory-reusable.yml").read_text())
+    call = reusable[True]["workflow_call"]
+    assert call["inputs"]["gist_id"]["type"] == "string"
+    assert "gist_id" not in call["secrets"]
+
+
 CACHED = ("elixpoo-triage-reusable.yml", "elixpoo-mention-reusable.yml", "elixpoo-review-reusable.yml")
 
 
