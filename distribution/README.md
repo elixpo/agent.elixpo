@@ -17,10 +17,15 @@ Required organization/repository secrets:
 - `ELIXPO_POLLINATIONS_API_KEY`: model routing and safety.
 - `ELIXPOO_GIST_AGENTIC_TOKEN`: Gists write plus repository metadata/read for
   merge memory.
-- `ELIXPOO_FOLLOWUP_GIST_ID`: approved organization-context Gist identifier.
 - `ELIXPOO_GITHUB_PROJECT_TOKEN`: Projects read/write and repository metadata
   read. Set `ELIXPO_GITHUB_PROJECT_OWNER` and `ELIXPO_GITHUB_PROJECT_NUMBER`
   as repository or organization variables.
+
+Required organization/repository variable:
+
+- `ELIXPOO_FOLLOWUP_GIST_ID`: approved organization-context Gist identifier.
+  It is not a credential; the merge-memory caller passes it to the reusable
+  workflow as the `gist_id` input.
 
 Never add `pull_request_target`; reviews inspect API evidence and never check out
 or execute contributor code.

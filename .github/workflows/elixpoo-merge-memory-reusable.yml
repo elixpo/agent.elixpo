@@ -2,14 +2,17 @@ name: Elixpoo v2 reusable merge memory
 
 on:
   workflow_call:
+    inputs:
+      gist_id:
+        description: Follow-up Gist ID, from the ELIXPOO_FOLLOWUP_GIST_ID variable. An identifier, not a credential.
+        type: string
+        required: true
     secrets:
       agentic_token:
         required: true
       gist_token:
         required: true
       pollinations_key:
-        required: true
-      gist_id:
         required: true
       discord_webhook:
         required: false
@@ -37,7 +40,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.agentic_token }}
           ELIXPOO_GIST_AGENTIC_TOKEN: ${{ secrets.gist_token }}
-          ELIXPOO_FOLLOWUP_GIST_ID: ${{ secrets.gist_id }}
+          ELIXPOO_FOLLOWUP_GIST_ID: ${{ inputs.gist_id }}
           ELIXPO_POLLINATIONS_API_KEY: ${{ secrets.pollinations_key }}
           LUMI_CHANGELOG_WEBHOOK: ${{ secrets.discord_webhook }}
         run: python -m agents.elixpoo_v2 merge-memory
