@@ -11,7 +11,7 @@ on:
         default: true
 
 concurrency:
-  group: state-write
+  group: shared-cache
   cancel-in-progress: false
 
 permissions:
@@ -38,15 +38,11 @@ jobs:
           args=(--max-scan 1000 --max-deletions 200 --timeout 120)
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.dry_run }}" == "true" ]]; then args+=(--dry-run); fi
           python -m agents.cache_janitor "${args[@]}"
-      - name: Commit cache health
-        env:
-          CONTROL_TOKEN: ${{ secrets.ELIXPOO_GITHUB_AGENTIC_TOKEN }}
-        run: |
-          if [[ ! -f state/cache_health.json ]]; then exit 0; fi
-          git config user.name "elixpoo"
-          git config user.email "elixpoo@gmail.com"
-          git add state/cache_health.json state/contracts.json
-          git diff --cached --quiet && exit 0
-          git commit -m "chore(cache): record shared-cache health"
-          auth=$(printf 'x-access-token:%s' "$CONTROL_TOKEN" | base64 -w 0)
-          git -c http.extraheader="AUTHORIZATION: basic $auth" push
+      # main requires a pull request, so the health receipt is kept as a run artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cache-health
+          path: state/cache_health.json
+          if-no-files-found: ignore
+          retention-days: 30

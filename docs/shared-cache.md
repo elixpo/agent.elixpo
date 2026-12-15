@@ -23,8 +23,14 @@ conflicts with follow-up or Discussion memory writes.
 
 ## Keys
 
-`Router.call` checks the cache under the namespace `model.<role>`. The key is a
-SHA-256 over:
+Caching is opt-in per call. `Router.call` uses the cache only when the caller
+passes `validate`, a hook that raises on any response the caller would reject.
+A fresh response is stored only if it passes, and a cached one is replayed only
+if it still passes, so a malformed answer is never replayed for a whole TTL.
+The structured, summary and safety calls in `agents/elixpoo_v2/model.py` and
+`agents/discussions/core.py` pass their own parsers as `validate`.
+
+The namespace is `model.<role>`. The key is a SHA-256 over:
 
 - `config_version` from `config/cache.yaml`;
 - the role and the resolved model;
@@ -56,7 +62,9 @@ CREDENTIAL. Keys are hashes, so prompts are never stored.
 ## TTLs
 
 TTLs are set per namespace in `config/cache.yaml`. A namespace that isn't
-listed is never cached. To flush everything after a prompt or schema change,
+listed is never cached. `model.repository_agent` is left out on purpose: its
+answers and reviews can quote private-repository code, and anyone with a secret
+Gist's URL can read it. To flush everything after a prompt or schema change,
 bump `config_version`.
 
 ## Concurrency and accounting
@@ -65,6 +73,9 @@ Writes are buffered and saved once, when the router closes, through
 `RevisionedGist`, which checks the revision and ETag. If another run wrote
 first, the cache reloads, merges, and retries up to three times. After that it
 gives up and logs `shared_cache.flush_abandoned`; nothing is overwritten.
+
+The Gist API truncates files near 1 MB, and a truncated file can't be read. So
+every flush keeps the file under 700 KB, evicting the oldest entries first.
 
 A hit skips the model call and the budget charge. The token ledger records a
 zero-usage row with `"cache": "hit"` and `"saved_tokens"`, so cached output is
@@ -82,7 +93,9 @@ and can be started by hand (manual runs default to a dry run). It:
 - stops after `--timeout` seconds (default 120);
 - exits 75 when the Gist changed during the sweep;
 - writes `state/cache_health.json` with hits, misses, stale entries,
-  evictions, conflicts, errors and estimated bytes.
+  evictions, conflicts, errors and estimated bytes. The workflow uploads it as
+  the `cache-health` run artifact (kept 30 days) rather than committing it,
+  because `main` only accepts pull requests.
 
 ```bash
 python -m agents.cache_janitor --dry-run

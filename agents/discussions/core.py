@@ -52,6 +52,11 @@ def _content(response) -> str:
     return (response.choices[0].message.content or "").strip()
 
 
+def _safety_verdict(response) -> None:
+    if not re.search(r"(?:un)?safe", _content(response).casefold()):
+        raise ValueError("safety model returned no verdict")
+
+
 def _json_from_response(response, tool_name: str) -> dict[str, Any]:
     """Read a forced tool call, with JSON-content fallback for compatible providers."""
     if not response.choices:
@@ -95,6 +100,7 @@ async def _structured_call(
         tool_choice={"type": "function", "function": {"name": task}},
         effort="low",
         max_tokens=max_tokens,
+        validate=lambda r: _json_from_response(r, task),
     )
     return _json_from_response(response, task)
 
@@ -117,6 +123,7 @@ async def safety_check(router, text: str) -> None:
         ],
         effort="low",
         max_tokens=40,
+        validate=_safety_verdict,
     )
     verdict = _content(response).casefold()
     if re.search(r"\bunsafe\b", verdict) or not re.search(r"\bsafe\b", verdict):

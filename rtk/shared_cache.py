@@ -30,6 +30,9 @@ from rtk.cache import cache_key
 log = structlog.get_logger()
 
 STAT_NAMES = ("hits", "misses", "stale", "conflicts", "errors")
+# The Gist API truncates files near 1 MB and RevisionedGist refuses truncated files,
+# so the cache file is kept well below that.
+MAX_FILE_BYTES = 700_000
 
 _SECRET = re.compile(
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}"
@@ -52,6 +55,20 @@ def contains_secret(text: str) -> bool:
 
 def _time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def render_capped(memory: ModelCacheMemory, limit: int = MAX_FILE_BYTES) -> str:
+    """Render the cache file, evicting the oldest entries until it fits under `limit` bytes."""
+    text = render_json(memory.model_dump(mode="json"))
+    excess = len(text.encode()) - limit
+    if excess <= 0:
+        return text
+    # Compact JSON is smaller than the indented file, so this removes at least enough.
+    for key in sorted(memory.entries, key=lambda k: memory.entries[k].created_at):
+        if excess <= 0:
+            break
+        excess -= len(json.dumps({key: memory.entries.pop(key).model_dump(mode="json")}).encode())
+    return render_json(memory.model_dump(mode="json"))
 
 
 def load_policy(path: str | Path) -> dict[str, Any]:
@@ -180,9 +197,7 @@ class SharedCache:
                 now = self._now()
                 memory.prune(now=now)
                 memory.updated_at = now.isoformat()
-                await self.gist.save_files(
-                    {MODEL_CACHE_FILENAME: render_json(memory.model_dump(mode="json"))}, expected=snapshot
-                )
+                await self.gist.save_files({MODEL_CACHE_FILENAME: render_capped(memory)}, expected=snapshot)
                 self._pending.clear()
                 self.stats = dict.fromkeys(STAT_NAMES, 0)
                 return

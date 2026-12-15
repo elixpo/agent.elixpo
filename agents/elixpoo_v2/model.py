@@ -21,6 +21,30 @@ class Classification(BaseModel):
     human_message: str = Field(default="", max_length=1500)
 
 
+def _structured(response, schema, name: str):
+    calls = response.choices[0].message.tool_calls or []
+    if not calls:
+        raise ValueError(f"{name} returned no structured result")
+    try:
+        return schema.model_validate_json(calls[0].function.arguments)
+    except (ValidationError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid {name}: {exc}") from exc
+
+
+def _text(response) -> str:
+    text = (response.choices[0].message.content or "").strip()
+    if not text:
+        raise ValueError("model returned an empty response")
+    return text
+
+
+def _verdict(response) -> str:
+    verdict = _text(response).casefold()
+    if not re.search(r"(?:un)?safe", verdict):
+        raise ValueError("safety model returned no verdict")
+    return verdict
+
+
 async def structured_call(router, role: str, *, system: str, evidence: dict[str, Any], schema, name: str):
     response = await router.call(
         role,
@@ -36,14 +60,9 @@ async def structured_call(router, role: str, *, system: str, evidence: dict[str,
         tool_choice={"type": "function", "function": {"name": name}},
         effort="low",
         max_tokens=1400,
+        validate=lambda r: _structured(r, schema, name),
     )
-    calls = response.choices[0].message.tool_calls or []
-    if not calls:
-        raise ValueError(f"{name} returned no structured result")
-    try:
-        return schema.model_validate_json(calls[0].function.arguments)
-    except (ValidationError, json.JSONDecodeError) as exc:
-        raise ValueError(f"invalid {name}: {exc}") from exc
+    return _structured(response, schema, name)
 
 
 async def classify(router, evidence: dict[str, Any], allowed_labels: list[str], fields: dict[str, list[str]]):
@@ -105,6 +124,7 @@ async def summarize_merge(router, evidence: dict[str, Any]) -> str:
         ],
         effort="low",
         max_tokens=180,
+        validate=_text,
     )
     return re.sub(r"\s+", " ", response.choices[0].message.content or "").strip()[:600]
 
@@ -124,6 +144,7 @@ async def safety_check(router, text: str) -> None:
         ],
         effort="low",
         max_tokens=20,
+        validate=_verdict,
     )
     verdict = (response.choices[0].message.content or "").strip().casefold()
     if re.search(r"\bunsafe\b", verdict) or not re.search(r"\bsafe\b", verdict):

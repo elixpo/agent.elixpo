@@ -131,7 +131,14 @@ class Router:
         effort: Effort | str | None = None,
         max_tokens: int | None = None,
         tool_choice: str | dict | None = None,
+        validate: Callable[[ChatCompletionResponse], object] | None = None,
     ) -> ChatCompletionResponse:
+        """Call the model for `role`.
+
+        Passing `validate` opts the call into the shared cache. The hook must raise
+        on a response the caller would reject. A cached response is only replayed
+        when it passes, and a fresh one is only stored when it passes.
+        """
         spec = self.resolve(role)
         model = spec["model"]
         if spec.get("tools") is False:
@@ -146,7 +153,7 @@ class Router:
 
         namespace = f"model.{role}"
         key = None
-        if self.cache is not None:
+        if self.cache is not None and validate is not None:
             key = self.cache.key(
                 namespace,
                 role,
@@ -159,7 +166,8 @@ class Router:
             if hit is not None:
                 try:
                     cached = ChatCompletionResponse.model_validate_json(hit)
-                except ValueError:
+                    validate(cached)
+                except Exception:
                     cached = None
                 if cached is not None:
                     # A hit spends nothing: no budget charge, zero usage in the ledger.
@@ -186,7 +194,12 @@ class Router:
         if self.ledger is not None:
             self.ledger.record(task_id=self.task_id, role=role, model=model, usage=resp.usage)
         if key is not None:
-            self.cache.put(namespace, key, resp.model_dump_json())
+            try:
+                validate(resp)
+            except Exception:
+                pass  # never cache a response the caller will reject; the caller raises its own error
+            else:
+                self.cache.put(namespace, key, resp.model_dump_json())
 
         log.debug(
             "rtk.call", role=role, model=model, effort=eff.value,
