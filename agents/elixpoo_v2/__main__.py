@@ -19,7 +19,9 @@ from agents.elixpoo_v2.core import (
     coding_refusal,
     contains_exact_mention,
     event_key,
+    has_any_marker,
     has_marker,
+    is_bot_author,
     is_coding_request,
     is_own_post,
     permission_tier,
@@ -124,10 +126,14 @@ async def triage_one(api, router, event: dict, config: dict, project=None) -> di
             values={"kind": kind, **result.project_fields},
         )
     commented = False
-    if result.needs_human and result.human_message:
+    # Triage is silent by default: labels and Project fields only. It comments
+    # once per issue, ever, and only to ask a human for missing information.
+    # Pull requests get the review instead, and bot-authored items never get one.
+    may_comment = kind == "issue" and not is_bot_author(subject.get("user"))
+    if may_comment and result.needs_human and result.human_message:
         comments = await api.get_issue_comments(owner, repo, number)
-        key = event_key(repository, "triage", number, str(subject.get("updated_at") or ""))
-        if not has_marker(comments, "triage", key):
+        key = event_key(repository, "triage", number, "")
+        if not has_any_marker(comments, "triage"):
             body = public_body(result.human_message, "triage", key)
             await safety_check(router, body)
             await api.create_issue_comment(owner, repo, number, body)
@@ -288,6 +294,8 @@ async def review_one(api, router, event: dict) -> dict:
     pull = event.get("pull_request") or {}
     number = int(pull["number"])
     head_sha = str((pull.get("head") or {}).get("sha") or "")
+    if is_bot_author(pull.get("user")):
+        return {"status": "skipped", "reason": "bot-authored pull request", "head_sha": head_sha}
     reviews = await api.get_pull_reviews(owner, repo, number)
     if any(review_marker(head_sha) in str(item.get("body") or "") for item in reviews):
         return {"status": "duplicate", "head_sha": head_sha}
@@ -352,7 +360,8 @@ async def review_one(api, router, event: dict) -> dict:
                 ]
             )
     if not result.findings:
-        lines.append("\nNo actionable findings were identified from the supplied diff and repository evidence.")
+        # Nothing to act on: post nothing rather than a "looks fine" review.
+        return {"status": "complete", "head_sha": head_sha, "findings": 0, "url": ""}
     body = "\n".join(lines) + f"\n\n{review_marker(head_sha)}"
     body = public_body(body, "review-disclosure", head_sha)
     await safety_check(router, body)

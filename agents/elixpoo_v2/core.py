@@ -198,6 +198,19 @@ def has_marker(records: list[dict[str, Any]], operation: str, key: str) -> bool:
     return any(expected in str(record.get("body") or "") for record in records)
 
 
+def has_any_marker(records: list[dict[str, Any]], operation: str) -> bool:
+    """True when elixpoo already posted any `operation` comment, whatever its key."""
+    prefix = f"{PUBLIC_MARKER_PREFIX}{operation}:"
+    return any(prefix in str(record.get("body") or "") for record in records)
+
+
+def is_bot_author(user: dict[str, Any] | None) -> bool:
+    """Bots and elixpoo itself: their items get labels, never comments or reviews."""
+    user = user or {}
+    login = str(user.get("login") or "").casefold()
+    return user.get("type") == "Bot" or login.endswith("[bot]") or login == "elixpoo"
+
+
 def route_comment(issue: dict[str, Any]) -> Literal["issue", "pull_request"]:
     return "pull_request" if issue.get("pull_request") else "issue"
 
