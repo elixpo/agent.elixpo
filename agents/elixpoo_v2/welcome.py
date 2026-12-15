@@ -73,7 +73,7 @@ async def open_pull_requests(api, owner: str = OWNER, pages: int = 3) -> list[di
             "GET",
             "/search/issues",
             params={
-                "q": f"org:{owner} is:pr is:open is:public",
+                "q": f"org:{owner} is:pr is:open is:public archived:false",
                 "sort": "created",
                 "order": "desc",
                 "per_page": 100,
