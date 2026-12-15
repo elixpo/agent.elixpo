@@ -1,0 +1,36 @@
+name: Copyright year
+
+on:
+  schedule:
+    - cron: "7 0 1 1 *"
+  workflow_dispatch:
+
+concurrency:
+  group: copyright-year
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  extend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Extend copyright ranges to the current year
+        # "Copyright (c) 2023" and "Copyright (c) 2023-2025" both become "2023-<this year>".
+        run: |
+          year=$(date -u +%Y) perl -pi -e 's/(Copyright \(c\) )(\d{4})(?:-\d{4})?/$1.($2 == $ENV{year} ? $2 : "$2-$ENV{year}")/e' LICENSE LICENSES/preferred/MIT
+      - name: Commit
+        env:
+          CONTROL_TOKEN: ${{ secrets.ELIXPOO_GITHUB_AGENTIC_TOKEN }}
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "elixpoo"
+          git config user.email "elixpoo@gmail.com"
+          git commit -am "chore: extend copyright to $(date -u +%Y)"
+          auth=$(printf 'x-access-token:%s' "$CONTROL_TOKEN" | base64 -w 0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push
