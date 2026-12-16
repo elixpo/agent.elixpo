@@ -9,6 +9,7 @@ restricted_secrets:
     - gist-custodian.yml
   ELIXPO_POLLINATIONS_API_KEY:
     - discussions.yml
+    - doctor.yml
     - elixpo-ci.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
