@@ -185,3 +185,10 @@ def test_occasion_stays_out_of_the_text():
     birthday = art.theme_for(date(2027, 1, 5))
     greeting = {**answer, "title": "Happy birthday, Vivek"}
     assert not any("occasion" in p for p in check_direction(greeting, birthday, style))
+
+
+def test_caption_never_thanks_bots():
+    style = art.load_style()
+    problems = lint_caption("Thanks @ann and @dependabot[bot]. #Elixpo", style)
+    assert any("bot" in p for p in problems)
+    assert lint_caption("Thanks @ann. #Elixpo", style) == []

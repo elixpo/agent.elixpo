@@ -40,16 +40,17 @@ events: []
 # Maintainers can force a PR with the `announce` label or keep it out with `no-announce`.
 watch:
   repos:
-    - {repo: elixpo/crumb.elixpo, project: crumb,    gsoc: true}
-    - {repo: elixpo/sketch.elixpo, project: lixsketch, gsoc: true}
-    - {repo: elixpo/blogs.elixpo, project: lixblogs, gsoc: true}
-    - {repo: elixpo/falera,       project: falera,   gsoc: true}
-    - {repo: elixpo/accounts.elixpo, project: accounts}
-    - {repo: elixpo/mails.elixpo,  project: mails}
-    - {repo: elixpo/agent.elixpo,  project: agent}
-    - {repo: elixpo/elixpo,        project: elixpo}
-    - {repo: elixpo/status.elixpo, project: status}
-    - {repo: elixpo/gsoc,          project: gsoc}
+    # site: the address lettered bottom right on that project's posts.
+    - {repo: elixpo/crumb.elixpo,    project: crumb,     gsoc: true, site: crumb.elixpo.com}
+    - {repo: elixpo/sketch.elixpo,   project: lixsketch, gsoc: true, site: sketch.elixpo.com}
+    - {repo: elixpo/blogs.elixpo,    project: lixblogs,  gsoc: true, site: blogs.elixpo.com}
+    - {repo: elixpo/falera,          project: falera,    gsoc: true, site: falera.elixpo.com}
+    - {repo: elixpo/accounts.elixpo, project: accounts,  site: accounts.elixpo.com}
+    - {repo: elixpo/mails.elixpo,    project: mails,     site: mail.elixpo.com}
+    - {repo: elixpo/agent.elixpo,    project: agent,     site: agent.elixpo.com}
+    - {repo: elixpo/elixpo,          project: elixpo,    site: elixpo.com}
+    - {repo: elixpo/status.elixpo,   project: status,    site: status.elixpo.com}
+    - {repo: elixpo/gsoc,            project: gsoc,      site: gsoc.elixpo.com}
   announce_labels: [announce]
   skip_labels: [no-announce]
   days: 3              # how far back an announcement can still go out

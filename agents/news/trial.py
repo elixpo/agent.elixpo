@@ -499,6 +499,12 @@ def cmd_auto(args) -> None:
             print("pass --run to generate the post")
         return
     post = ["--date", day.isoformat(), "--org", args.org]
+    image_extra = []
+    if decision.kind == "announcement" or (decision.kind == "evergreen" and decision.ref_kind == "spotlight"):
+        repo = re.split(r"[#@]", decision.ref)[0]
+        site = next((r.get("site") for r in watch.config()["repos"] if r["repo"] == repo), None)
+        if site:
+            image_extra = ["--url", site]
     if decision.kind == "greeting":
         post += ["--greeting"]
     elif decision.kind == "roundup":
@@ -511,7 +517,7 @@ def cmd_auto(args) -> None:
     else:
         for url in decision.sources:
             post += ["--source", url]
-    main(["image", "--model", args.model, "--director", args.director, *post])
+    main(["image", "--model", args.model, "--director", args.director, *image_extra, *post])
     main(["caption", "--model", args.director, *post])
 
 
@@ -724,7 +730,8 @@ def caption_prompt(news: dict | list[dict], theme: art.Theme, style: dict) -> tu
         f"Voice: {' '.join(cap['voice'].split())}",
         "Shape:", *[f"- {line}" for line in cap["shape"]],
         "Avoid:", *[f"- {line}" for line in cap["avoid"]],
-        f"Keep it under {cap['length']['instagram_max_chars']} characters.",
+        f"Keep it under {cap['length']['instagram_max_chars']} characters, hashtags included.",
+        "Thank people only, never bots (dependabot, renovate, github-actions, elixpoo).",
         f"End with at most {cap['hashtags']['max']} hashtags, always including "
         f"{' '.join(cap['hashtags']['always'])}; optional: {' '.join(cap['hashtags']['optional'])}.",
         CAPTION_GUIDE[news["kind"]],
@@ -751,6 +758,9 @@ def lint_caption(text: str, style: dict) -> list[str]:
             problems.append(f"missing {tag}")
     if "!!" in text:
         problems.append("exclamation-mark chain")
+    bots = re.findall(r"@[\w-]+\[bot\]|@(?:dependabot|renovate|github-actions|elixpoo)\b", text, re.I)
+    if bots:
+        problems.append(f"thanks a bot ({', '.join(sorted(set(bots)))}); thank people only")
     return problems
 
 
@@ -762,8 +772,12 @@ def cmd_caption(args) -> None:
     system, user = caption_prompt(news, theme, style)
     started = time.monotonic()
     text, info = _chat(args.model, system, user, args.timeout)
-    seconds = round(time.monotonic() - started, 1)
     problems = lint_caption(text, style)
+    if problems:  # one retry with the exact problems; small models overshoot lengths
+        retry = f"{user}\n\nYour last caption:\n{text}\n\nProblems: {'; '.join(problems)}. Fix them."
+        text, info = _chat(args.model, system, retry, args.timeout)
+        problems = lint_caption(text, style)
+    seconds = round(time.monotonic() - started, 1)
     out = _run_dir("caption", args.model)
     (out / "caption.txt").write_text(text + "\n")
     (out / "prompt.txt").write_text(f"SYSTEM\n{system}\n\nUSER\n{user}\n")
