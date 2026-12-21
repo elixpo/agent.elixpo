@@ -75,14 +75,17 @@ class GitHubAPI:
             self._client_token = token
             return self._client
 
-    async def request_json_with_headers(self, method: str, path: str, **kwargs) -> tuple[Any, dict[str, str]]:
+    async def request_json_with_headers(
+        self, method: str, path: str, *, retry: bool = True, **kwargs
+    ) -> tuple[Any, dict[str, str]]:
         """Return decoded JSON plus response headers for revision-sensitive APIs."""
         client = await self._get_client()
         last_exc: Exception | None = None
-        for attempt in range(_MAX_RETRIES):
+        attempts = _MAX_RETRIES if retry else 1
+        for attempt in range(attempts):
             try:
                 resp = await client.request(method, path, **kwargs)
-                if resp.status_code in _RETRY_STATUS and attempt < _MAX_RETRIES - 1:
+                if resp.status_code in _RETRY_STATUS and attempt < attempts - 1:
                     await asyncio.sleep(2**attempt)  # 1s, 2s backoff on transient 5xx
                     continue
                 resp.raise_for_status()
@@ -91,7 +94,7 @@ class GitHubAPI:
                 return resp.json(), dict(resp.headers)
             except (httpx.TransportError, httpx.TimeoutException) as e:
                 last_exc = e
-                if attempt < _MAX_RETRIES - 1:
+                if attempt < attempts - 1:
                     await asyncio.sleep(2**attempt)
                     continue
                 raise
@@ -108,12 +111,13 @@ class GitHubAPI:
             self._client = None
             self._client_token = ""
 
-    async def graphql(self, query: str, variables: dict | None = None) -> dict:
+    async def graphql(self, query: str, variables: dict | None = None, *, retry: bool = True) -> dict:
         """Run an authenticated GitHub GraphQL request and surface schema errors."""
         data = await self._request(
             "POST",
             "/graphql",
             json={"query": query, "variables": variables or {}},
+            retry=retry,
         )
         errors = data.get("errors", [])
         if errors:

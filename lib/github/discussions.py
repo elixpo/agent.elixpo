@@ -7,6 +7,7 @@ GraphQL details out of squads and accepts an injected ``GitHubAPI`` for tests.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,36 @@ class GitHubDiscussions:
             has_next_page=bool(page.get("hasNextPage")),
         )
 
-    async def create(self, category_id: str, title: str, body: str) -> dict:
+    async def find_in_category_since(self, category_id: str, marker: str, since: date) -> dict | None:
+        """Look for a publication marker in creation order, independent of edits."""
+        cursor = None
+        while True:
+            data = await self.api.graphql(
+                """
+                query($owner: String!, $repo: String!, $category: ID!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    discussions(first: 50, after: $cursor, categoryId: $category,
+                                orderBy: {field: CREATED_AT, direction: DESC}) {
+                      nodes { body url createdAt }
+                      pageInfo { hasNextPage endCursor }
+                    }
+                  }
+                }
+                """,
+                {"owner": self.owner, "repo": self.repo, "category": category_id, "cursor": cursor},
+            )
+            connection = data["repository"]["discussions"]
+            for node in connection["nodes"]:
+                if node["createdAt"][:10] < since.isoformat():
+                    return None
+                if marker in node["body"]:
+                    return node
+            page = connection["pageInfo"]
+            if not page["hasNextPage"]:
+                return None
+            cursor = page["endCursor"]
+
+    async def create(self, category_id: str, title: str, body: str, *, retry: bool = True) -> dict:
         repository = await self.repository()
         data = await self.api.graphql(
             """
@@ -171,6 +201,7 @@ class GitHubDiscussions:
                 "title": title,
                 "body": body,
             },
+            **({} if retry else {"retry": False}),
         )
         return data["createDiscussion"]["discussion"]
 
