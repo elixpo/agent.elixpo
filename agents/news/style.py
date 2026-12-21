@@ -1,0 +1,114 @@
+"""Pick a post's theme from config/festivals.yaml and build its image prompt from config/art_style.yaml."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class Theme:
+    id: str
+    name: str
+    kind: str  # "birthday", "festival", "elixpo" or "season"
+    greeting: str = ""
+    person: str = ""
+    url: str = ""
+
+
+def load_calendar(root: Path = ROOT) -> dict[str, Any]:
+    return yaml.safe_load((root / "config/festivals.yaml").read_text())
+
+
+def load_style(root: Path = ROOT) -> dict[str, Any]:
+    return yaml.safe_load((root / "config/art_style.yaml").read_text())
+
+
+def _windows(festival: dict, year: int, defaults: dict) -> list[tuple[date, date, date, date]]:
+    """(window start, window end, first day, last day) for each occurrence near `year`."""
+    before = festival.get("before", defaults.get("before", 0))
+    after = festival.get("after", defaults.get("after", 0))
+    spans: list[tuple[date, date]] = []
+    if festival.get("every_year"):
+        month, day = (int(part) for part in str(festival["every_year"]).split("-"))
+        spans = [(date(y, month, day), date(y, month, day)) for y in (year - 1, year, year + 1)]
+    for item in festival.get("dates") or []:
+        start = item["start"] if isinstance(item["start"], date) else date.fromisoformat(str(item["start"]))
+        end_raw = item.get("end", item["start"])
+        end = end_raw if isinstance(end_raw, date) else date.fromisoformat(str(end_raw))
+        spans.append((start, end))
+    return [(start - timedelta(days=before), end + timedelta(days=after), start, end) for start, end in spans]
+
+
+def theme_for(day: date, calendar: dict[str, Any] | None = None) -> Theme:
+    """Birthday on the day itself, else the nearest active festival or event, else the season."""
+    calendar = calendar or load_calendar()
+    for person in calendar.get("birthdays") or []:
+        if str(person["date"]) == day.strftime("%m-%d"):
+            return Theme("birthday", f"{person['name']}'s birthday", "birthday",
+                         greeting=f"Happy birthday, {person['name']}", person=person["name"],
+                         url=person.get("url") or "")
+    defaults = calendar.get("defaults") or {}
+    best: tuple[int, dict] | None = None
+    for festival in calendar.get("festivals") or []:
+        for window_start, window_end, first, last in _windows(festival, day.year, defaults):
+            if window_start <= day <= window_end:
+                distance = 0 if first <= day <= last else min(abs((day - first).days), abs((day - last).days))
+                if best is None or distance < best[0]:
+                    best = (distance, festival)
+    if best is not None:
+        festival = best[1]
+        return Theme(festival["id"], festival["name"], festival.get("kind", "festival"),
+                     greeting=festival.get("greeting", ""))
+    for season in calendar.get("seasons") or []:
+        if day.month in season["months"]:
+            return Theme(season["id"], season["name"], "season")
+    raise ValueError(f"no season covers month {day.month}")
+
+
+def theme_by_id(theme_id: str, calendar: dict[str, Any] | None = None) -> Theme:
+    calendar = calendar or load_calendar()
+    if theme_id == "birthday":
+        return Theme("birthday", "Birthday", "birthday", greeting="Happy birthday")
+    for festival in calendar.get("festivals") or []:
+        if festival["id"] == theme_id:
+            return Theme(theme_id, festival["name"], festival.get("kind", "festival"), festival.get("greeting", ""))
+    for season in calendar.get("seasons") or []:
+        if season["id"] == theme_id:
+            return Theme(theme_id, season["name"], "season")
+    raise ValueError(f"unknown theme {theme_id!r}")
+
+
+def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", style: dict | None = None) -> str:
+    """The full image prompt: base style, then the theme, then the project motif, then the news scene."""
+    style = style or load_style()
+    base = style["base"]
+    art = style["themes"][theme.id]
+    parts = [
+        f"{base['medium']}.",
+        f"Format: {base['format']}.",
+        f"Setting: {art['scene']}. Palette: {', '.join(art['palette'])}. Background: {base['background']}.",
+        f"{base['mascot']} Outfit: {art['outfit']}.",
+        f"Around her: {', '.join(art['props'])}. Small friends: {', '.join(art['friends'])}.",
+    ]
+    if project:
+        motif = style["projects"][project]
+        parts.append(f"In this picture: {motif['motif']}, with touches of {motif['color']}.")
+    if scene:
+        words = scene.split()
+        limit = style["scene"]["max_words"]
+        parts.append(f"The moment: {' '.join(words[:limit])}.")
+    parts += [
+        f"Composition: {base['composition']}.",
+        f"Lighting: {base['lighting']}. Mood: {art['mood']}.",
+    ]
+    if art.get("notes"):
+        parts.append(" ".join(str(art["notes"]).split()))
+    parts.append(f"Avoid: {base['avoid']}.")
+    return " ".join(" ".join(part.split()) for part in parts)
