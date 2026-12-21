@@ -25,7 +25,7 @@ version: 1
 # References must carry NO lettering (title, logo, URL): models copy whatever text they see.
 # Make a clean one with `python -m agents.news.trial clean-reference <file>`.
 references:
-  winter: brand/references/cozy-winter-2026.jpg  # still has its lettering; replace with a cleaned copy
+  winter: brand/references/cozy-winter-2026.jpg  # lettering removed, badge restored (mai-image-2.7 edit, 22 Dec 2026)
   summer: brand/references/summer-barbecue-2026.jpg  # mai-image-2.7 trial, 22 Dec 2026, no lettering
   default: brand/references/summer-barbecue-2026.jpg
 
@@ -43,13 +43,11 @@ base:
     in the centre foreground, about one third of the image height, wearing the theme's outfit.
     Always a panda: never a bear, cat, fox or dog. Exactly one panda in the whole picture,
     and it is Lumi: no second panda, panda toy, panda snowman or panda statue.
-  # Leaves room for the overlay slots (see `lettering`): open sky at the top centre, quiet
-  # foliage or sky at mid-height on both edges, plain ground in both bottom corners.
+  # The bottom-left corner stays plain: the pipeline places the Elixpo lockup there.
   composition: >-
-    Lumi in the centre, her head below the top third; open, blank, uncluttered warm sky
-    across the top centre; framing elements (trees, plants, props) on the left and right
-    edges, kept soft and simple at mid-height; one or two small animal friends near Lumi;
-    plain, empty ground in the bottom-left and bottom-right corners
+    Lumi in the centre, her head below the top third; framing elements (trees, plants,
+    props) on the left and right edges; one or two small animal friends near Lumi; plain,
+    empty ground in the bottom-left corner
   # Said positively: listing "text, words, logo, URL" as things to avoid makes some models draw them.
   lettering_rule: >-
     The only lettering anywhere in the picture is the white E on Lumi's badge; the sky,
@@ -60,23 +58,29 @@ base:
     navy or black backgrounds, watermarks, real people's faces, a second panda, weapons
 
 lettering:
-  # overlay: agents/news/compose.py draws every readable thing on the generated image, on
-  # ivory cards so it reads on any background. Exact spelling and the real logo every time.
-  #   top centre    title (+ subtitle)       the headline
-  #   left / right  up to two small notes    context: "PR #86 · merged", "thanks @koustavx08", "v2.4"
-  #   bottom left   the Elixpo wordmark      "Elixpo · Built in the Open"
-  #   bottom right  url                      elixpo.com, or the project's own domain
-  mode: overlay
-  font: brand/fonts/Fredoka.ttf  # SIL Open Font License, brand/fonts/Fredoka-OFL.txt
-  ink: "#3B2A20"    # warm dark brown, matches the storybook linework
-  paper: "#FFF8EB"  # the base ivory
-  edge: "#8A6446"   # card outline
+  # model: the image model letters the post's text into the scene (mai-image-2.7 spells
+  # reliably), so it looks hand-drawn, not pasted on; the pipeline only adds the Elixpo lockup
+  # bottom left. Every draft is reviewed in a PR before posting, which catches typos.
+  # overlay: fallback for models that can't spell; agents/news/compose.py draws the text on cards.
+  #   title      on a parchment ribbon, top centre
+  #   subtitle   smaller, under the ribbon
+  #   notes      up to two small wooden signs, left and right edges: "PR #86 · merged", "thanks @handle"
+  #   url        small, bottom right
+  #   lockup     bottom left, added by the pipeline (transparent, never drawn by the model)
+  mode: model
+  style: >-
+    warm dark brown (#3B2A20) rounded hand-drawn storybook lettering, clean and easy to read
+  font: brand/fonts/Fredoka.ttf  # SIL Open Font License, brand/fonts/Fredoka-OFL.txt (overlay mode)
+  ink: "#3B2A20"
+  paper: "#FFF8EB"
+  edge: "#8A6446"
   title_max_chars: 32
   subtitle_max_chars: 60
   notes_max: 2
   note_max_chars: 28
-  # Cut from brand-production branding/brand/elixpo_word_mask_text.png by scripts/extract_wordmark.py.
-  logo: brand/elixpo-wordmark.png
+  # Panda head + red E tile + "Elixpo / Built in the Open.", drawn by scripts/build_lockup.py.
+  logo: brand/elixpo-lockup.png
+  logo_height: 92  # px at 1920 wide
   url: elixpo.com
 
 # Per-theme art direction. palette: 3–5 colours; scene: setting; props: things around Lumi;

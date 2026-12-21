@@ -33,7 +33,7 @@ def test_seasons_cover_every_month_once() -> None:
 def test_text_and_logo_are_never_left_to_the_model() -> None:
     assert STYLE["lettering"]["mode"] in {"overlay", "model"}
     assert "only lettering" in STYLE["base"]["lettering_rule"]
-    assert "blank" in STYLE["base"]["composition"]
+    assert "bottom-left corner" in STYLE["base"]["composition"]  # kept plain for the lockup
     # Naming text in the avoid list makes models draw it; the lettering rule says it positively.
     assert not any(word in STYLE["base"]["avoid"] for word in ("letters", "words", "logo", "URL"))
     for path in STYLE["references"].values():

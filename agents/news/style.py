@@ -108,8 +108,33 @@ def activities_for(theme: Theme, style: dict | None = None) -> dict[str, dict]:
     }
 
 
+def _quoted(text: str) -> str:
+    return '"' + " ".join(text.replace('"', "'").split()) + '"'
+
+
+def lettering_clause(style: dict, title: str = "", subtitle: str = "", notes: list[str] | tuple = (),
+                     url: str = "") -> str:
+    """What the model letters into the scene (mode `model`), or the no-text rule otherwise."""
+    cfg = style["lettering"]
+    if cfg["mode"] != "model":
+        return f"{style['base']['lettering_rule']}."
+    url = url or cfg["url"]
+    parts = []
+    if title:
+        parts.append(f"a curved parchment ribbon banner across the top centre, lettered {_quoted(title)}")
+    if subtitle:
+        parts.append(f"just below the ribbon, in smaller lettering, {_quoted(subtitle)}")
+    for side, note in zip(("left", "right"), notes, strict=False):
+        parts.append(f"a small wooden sign on the {side} edge, lettered {_quoted(note)}")
+    parts.append(f"small neat lettering in the bottom-right corner, {_quoted(url)}")
+    return (f"Text in the picture: {'; '.join(parts)}. All lettering in {' '.join(cfg['style'].split())}, "
+            "spelled exactly as quoted, every letter clear. No other words anywhere; the only other "
+            "lettering is the white E on Lumi's badge. Leave the bottom-left corner plain.")
+
+
 def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", activity: str | None = None,
-                 style: dict | None = None) -> str:
+                 style: dict | None = None, title: str = "", subtitle: str = "",
+                 notes: list[str] | tuple = (), url: str = "") -> str:
     """The full image prompt: base style, theme, activity, project motif, then the news scene."""
     style = style or load_style()
     base = style["base"]
@@ -141,5 +166,5 @@ def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", a
     ]
     if art.get("notes"):
         parts.append(" ".join(str(art["notes"]).split()))
-    parts += [f"{base['lettering_rule']}.", f"Avoid: {base['avoid']}."]
+    parts += [lettering_clause(style, title, subtitle, notes, url), f"Avoid: {base['avoid']}."]
     return " ".join(" ".join(part.split()) for part in parts)

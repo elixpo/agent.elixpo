@@ -40,6 +40,7 @@ from agents.news import style as art
 from agents.news.compose import Compositor, Lettering, compose_file
 
 API = "https://gen.pollinations.ai"
+DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7"  # settled 22 Dec 2026: best Lumi, spells reliably
 OUT = settings.root / "news-trials"
 # References are served from the PR #90 branch until it merges; then switch it to "main".
 RAW = "https://raw.githubusercontent.com/elixpo/agent.elixpo/feat/news-calendar-art-style/"
@@ -321,11 +322,9 @@ def cmd_prompt(args) -> None:
     print(art.image_prompt(theme, project=args.project, scene=args.scene, activity=args.activity, style=style))
 
 
-def _lettering(args, direction: dict) -> Lettering | None:
-    """The overlay text, when there is a title (from the director or --title); None skips branding."""
-    if not direction.get("title"):
-        return None
-    text = Lettering(title=direction["title"], subtitle=direction.get("subtitle") or "",
+def _lettering(args, direction: dict) -> Lettering:
+    """The post's text: lettered by the model (mode `model`) or drawn on cards (`overlay`)."""
+    text = Lettering(title=direction.get("title") or "", subtitle=direction.get("subtitle") or "",
                      notes=[str(n) for n in direction.get("notes") or []], url=args.url or "")
     problems = Compositor().check(text)
     if problems:
@@ -371,7 +370,9 @@ def _image_setup(args) -> tuple[art.Theme, dict, str, str | None]:
     theme = _theme(args)
     direction = _direction(args, theme, style)
     prompt = art.image_prompt(theme, project=direction.get("project"), scene=direction.get("scene") or "",
-                              activity=direction.get("activity"), style=style)
+                              activity=direction.get("activity"), style=style, title=direction.get("title") or "",
+                              subtitle=direction.get("subtitle") or "", notes=direction.get("notes") or [],
+                              url=args.url)
     if args.reference == "none":
         reference = None
     elif args.reference == "auto":
@@ -584,7 +585,8 @@ def cmd_clean_reference(args) -> None:
     _check_free("image", args.model, args.allow_paid)
     source = Path(args.file)
     data_uri = "data:image/jpeg;base64," + base64.b64encode(source.read_bytes()).decode()
-    body = {"model": args.model, "prompt": CLEAN_PROMPT, "image": data_uri, "size": "1920x1080"}
+    prompt = f"{CLEAN_PROMPT} {args.extra}".strip() if args.extra else CLEAN_PROMPT
+    body = {"model": args.model, "prompt": prompt, "image": data_uri, "size": "1920x1080"}
     started = time.monotonic()
     response = httpx.post(f"{API}/v1/images/edits", json=body, headers=_headers(), timeout=300)
     seconds = round(time.monotonic() - started, 1)
@@ -640,7 +642,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--width", type=int, default=1920)
         p.add_argument("--height", type=int, default=1080)
         p.add_argument("--timeout", type=float, default=300)
-        p.add_argument("--title", default="", help="overlay title; also turns on branding")
+        p.add_argument("--title", default="", help="headline, lettered on the ribbon")
         p.add_argument("--subtitle", default="")
         p.add_argument("--note", action="append", help="small context note, up to two")
         p.add_argument("--url", default="", help="bottom-right url; default elixpo.com")
@@ -657,7 +659,7 @@ def main(argv: list[str] | None = None) -> None:
 
     image = sub.add_parser("image", help="generate images with one model")
     render_args(image)
-    image.add_argument("--model", required=True)
+    image.add_argument("--model", default=DEFAULT_IMAGE_MODEL)
     image.add_argument("--count", type=int, default=1)
     image.set_defaults(func=cmd_image)
 
@@ -692,7 +694,8 @@ def main(argv: list[str] | None = None) -> None:
 
     clean = sub.add_parser("clean-reference", help="remove the lettering from a reference image")
     clean.add_argument("file", help="e.g. brand/references/cozy-winter-2026.jpg")
-    clean.add_argument("--model", default="microsoft/mai-image-2.7")
+    clean.add_argument("--model", default=DEFAULT_IMAGE_MODEL)
+    clean.add_argument("--extra", default="", help="more edit instructions appended to the clean-up prompt")
     clean.add_argument("--allow-paid", action="store_true")
     clean.set_defaults(func=cmd_clean_reference)
 

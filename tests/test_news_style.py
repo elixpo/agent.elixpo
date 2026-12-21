@@ -135,3 +135,19 @@ def test_prompt_puts_lumi_first_and_never_names_text_to_avoid():
     assert prompt.index("The moment:") < prompt.index("Composition:")
     avoid = prompt.split("Avoid:")[1]
     assert not any(word in avoid for word in ("letters", "words", "logo", "URL"))
+
+
+def test_model_mode_letters_the_text_in_the_prompt():
+    prompt = art.image_prompt(art.theme_by_id("winter"), title='A "doctor" for Elixpoo', subtitle="Loops stop early",
+                              notes=["PR #86 · merged", "thanks @koustavx08"])
+    assert "ribbon banner across the top centre, lettered \"A 'doctor' for Elixpoo\"" in prompt
+    assert 'sign on the left edge, lettered "PR #86 · merged"' in prompt
+    assert 'sign on the right edge, lettered "thanks @koustavx08"' in prompt
+    assert '"elixpo.com"' in prompt and "bottom-left corner plain" in prompt
+
+
+def test_overlay_mode_keeps_the_no_text_rule():
+    style = art.load_style()
+    style["lettering"]["mode"] = "overlay"
+    prompt = art.image_prompt(art.theme_by_id("winter"), title="Hello", style=style)
+    assert "Hello" not in prompt and "only lettering" in prompt

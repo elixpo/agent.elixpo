@@ -1,14 +1,16 @@
-"""Draw Elixpo branding and the post's text on a generated image, with Pillow.
+"""Add Elixpo branding to a generated image, with Pillow.
 
-The model never draws text (see `lettering_rule` in config/art_style.yaml). Everything readable
-is added here, on soft ivory cards so it stays legible on any background:
+Lettering mode `model` (default, config/art_style.yaml): the image model letters the title,
+subtitle, notes and url into the scene; this only adds the transparent Elixpo lockup in the
+bottom-left corner. Mode `overlay` (fallback for models that can't spell) also draws the text
+here, on soft ivory cards:
 
     ┌──────────────────────────────────────────────┐
     │              ╭ title ───────────╮             │
     │              ╰ subtitle ────────╯             │
     │ ╭ note 1 ╮                       ╭ note 2 ╮   │
     │ ╰────────╯           Lumi        ╰────────╯   │
-    │ ╭ Elixpo wordmark ╮              ╭ url ╮      │
+    │ panda Elixpo lockup               ╭ url ╮      │
     └──────────────────────────────────────────────┘
 
 Positions scale with the image; the layout is designed at 1920x1080.
@@ -110,6 +112,13 @@ class Compositor:
             y += line_h + gap * scale
         return card
 
+    def _lockup(self, canvas: Image.Image, scale: float, margin: float) -> None:
+        """The transparent Elixpo lockup, small, in the bottom-left corner."""
+        mark = Image.open(self.root / self.cfg["logo"]).convert("RGBA")
+        mark_h = self.cfg["logo_height"] * scale
+        mark = mark.resize((round(mark.width * mark_h / mark.height), round(mark_h)), Image.LANCZOS)
+        canvas.alpha_composite(mark, (round(margin * 0.8), round(canvas.height - margin * 0.8 - mark.height)))
+
     @staticmethod
     def _paste(base: Image.Image, layer: Image.Image, x: float, y: float) -> None:
         base.alpha_composite(layer, (round(x), round(y)))
@@ -126,7 +135,7 @@ class Compositor:
         margin = 44 * scale
         shadow_pad = 18 * scale
 
-        if text.title:
+        if text.title and self.cfg["mode"] == "overlay":
             lines = [(text.title, self.font(66 * scale, "SemiBold"))]
             if text.subtitle:
                 lines.append((text.subtitle, self.font(34 * scale, "Regular")))
@@ -134,25 +143,19 @@ class Compositor:
             self._paste(canvas, card, (width - card.width) / 2, margin - shadow_pad)
 
         note_font = self.font(32 * scale, "Medium")
-        for index, note in enumerate(text.notes):
+        for index, note in enumerate(text.notes if self.cfg["mode"] == "overlay" else []):
             wrapped = self._wrap(note, note_font, 380 * scale)
             card = self._text_card([(line, note_font) for line in wrapped], scale, pad=(26, 14), gap=2)
             card = card.rotate(3 if index == 0 else -3, resample=Image.BICUBIC, expand=True)
             x = margin - shadow_pad if index == 0 else width - margin + shadow_pad - card.width
             self._paste(canvas, card, x, height * 0.40)
 
-        mark = Image.open(self.root / self.cfg["logo"]).convert("RGBA")
-        mark_h = 132 * scale
-        mark = mark.resize((round(mark.width * mark_h / mark.height), round(mark_h)), Image.LANCZOS)
-        pad_x, pad_y = 26 * scale, 14 * scale
-        card = self._card((round(mark.width + 2 * pad_x), round(mark.height + 2 * pad_y)), scale)
-        card.alpha_composite(mark, (round(shadow_pad + pad_x), round(shadow_pad + pad_y)))
-        self._paste(canvas, card, margin - shadow_pad, height - margin - card.height + shadow_pad)
-
-        url = text.url or self.cfg["url"]
-        card = self._text_card([(url, self.font(36 * scale, "Medium"))], scale, pad=(30, 16))
-        self._paste(canvas, card, width - margin + shadow_pad - card.width,
-                    height - margin - card.height + shadow_pad)
+        if self.cfg["mode"] == "overlay":
+            url = text.url or self.cfg["url"]
+            card = self._text_card([(url, self.font(36 * scale, "Medium"))], scale, pad=(30, 16))
+            self._paste(canvas, card, width - margin + shadow_pad - card.width,
+                        height - margin - card.height + shadow_pad)
+        self._lockup(canvas, scale, margin)
         return canvas.convert("RGB")
 
 
