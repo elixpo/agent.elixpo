@@ -16,6 +16,13 @@ jobs:
   extend:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # GITHUB_TOKEN pushes the branch and opens the pull request, so the shared agentic
+    # token never needs contents write. Needs "Allow GitHub Actions to create and approve
+    # pull requests" on in the repository's Actions settings. Pull requests opened with
+    # GITHUB_TOKEN do not trigger CI; a maintainer reviews the two-line diff by hand.
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -28,7 +35,7 @@ jobs:
       - name: Open a pull request
         # main requires a pull request, so the change goes through one for a maintainer to merge.
         env:
-          GH_TOKEN: ${{ secrets.ELIXPOO_GITHUB_AGENTIC_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git diff --quiet && exit 0
           year=$(date -u +%Y)

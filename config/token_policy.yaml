@@ -1,22 +1,19 @@
 schema_version: 1
 restricted_secrets:
   ELIXPOO_GITHUB_AGENTIC_TOKEN:
-    - copyright-year.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
     - elixpoo-pr-welcome.yml
-    - elixpoo-review.yml
     - elixpoo-triage.yml
     - gist-custodian.yml
   ELIXPO_POLLINATIONS_API_KEY:
     - discussions.yml
+    - doctor.yml
     - elixpo-ci.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
-    - elixpoo-review.yml
     - elixpoo-triage.yml
     - repository-standard-audit.yml
-    - rollout-prs.yml
   ELIXPOO_GITHUB_DISCUSSIONS_TOKEN:
     - discussions.yml
   ELIXPOO_GITHUB_PROJECT_TOKEN:
@@ -29,8 +26,6 @@ restricted_secrets:
     - elixpoo-mention-reusable.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
-    - elixpoo-review-reusable.yml
-    - elixpoo-review.yml
     - elixpoo-triage-reusable.yml
     - elixpoo-triage.yml
     - gist-custodian.yml

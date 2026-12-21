@@ -28,3 +28,7 @@ The feeds are separate: they post through channel webhooks, not through this Wor
    `DISCORD_BOT_TOKEN=... DISCORD_APPLICATION_ID=... node scripts/register-commands.mjs`.
 
 To add a command, add it to `scripts/register-commands.mjs` and to the `switch` in `src/index.ts`, then deploy and register again.
+
+## Tests
+
+Run `npm test` in this folder. It uses Node's built-in test runner, needs Node 22.18 or newer (which runs the TypeScript directly) and installs nothing. The suite in `test/index.test.ts` covers the Ed25519 signature check with a throwaway key pair, the card and button builders, and `/status` with `fetch` mocked, including an upstream 500. No Discord account or keys are needed.
