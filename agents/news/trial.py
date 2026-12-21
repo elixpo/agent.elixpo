@@ -3,6 +3,7 @@
     python -m agents.news.trial models   [--all]
     python -m agents.news.trial picks    [--hot 5] [--since 7]      # hot merged PRs, no model call
     python -m agents.news.trial today    [--since 7]                # everything postable today, no model call
+    python -m agents.news.trial auto     [--date D] [--run]         # decide today's post; --run makes it
     (post input for direct/image/compare/caption, one of:
        --pr owner/repo#N (repeatable) | --hot N --since D   merged PRs, single or roundup
        --greeting                                           the active festival, birthday or Elixpo event
@@ -43,7 +44,7 @@ from urllib.parse import quote
 import httpx
 from lib.config import settings
 
-from agents.news import picks, sources
+from agents.news import picks, plan, sources, watch
 from agents.news import style as art
 from agents.news.compose import Compositor, Lettering, compose_file
 
@@ -200,6 +201,12 @@ def _news(args, theme: art.Theme) -> dict:
         prs, totals = _prs(args)
         kind = "roundup" if totals or len(prs) > 1 else "pr"
         return {"kind": kind, "text": picks.describe(prs, totals), "prs": prs}
+    if getattr(args, "release", None):
+        try:
+            release = watch.fetch_release(args.release)
+        except (ValueError, httpx.HTTPError) as error:
+            sys.exit(f"could not read release {args.release}: {error}")
+        return {"kind": "release", "text": watch.describe_release(release), "prs": [], "sources": [release["url"]]}
     if getattr(args, "greeting", False):
         if theme.kind == "season":
             sys.exit(f"--greeting needs a festival, birthday or Elixpo event; {theme.id} is a season "
@@ -238,6 +245,10 @@ KIND_GUIDE = {
                "Subtitle: two or three highlights in plain words. Notes: use the totals given (e.g. "
                "\"23 PRs merged\", \"thanks to 9 contributors\"); never count only the highlights. "
                "Set project to null unless one project clearly dominates.",
+    "release": "A new release of an Elixpo project: a proud, happy announcement. Title: the project and "
+               "version with a warm hook (e.g. \"Crumb 1.9 is here\"). Subtitle: the one or two changes users "
+               "will notice most, from the release notes. Notes: e.g. \"v1.9.0 is out\", \"thanks @handle\". "
+               "Set project to the released project.",
     "greeting": "A greeting for the occasion: here the title IS the greeting (it may name the festival or the "
                 "birthday person), the subtitle a short warm line from the Elixpo team. Notes are optional "
                 "(e.g. \"from all of us at Elixpo\"). Pick a cosy, celebratory activity.",
@@ -445,6 +456,39 @@ def cmd_picks(args) -> None:
         print(f"no newsworthy merged PRs in {args.org} in the last {args.since} days")
 
 
+def cmd_auto(args) -> None:
+    """Decide today's post (or a quiet day); with --run, generate its image and caption."""
+    day = date.fromisoformat(args.date) if args.date else date.today()
+    _check_free("text", args.judge, args.allow_paid)
+
+    def chat(system: str, user: str) -> str:
+        return _chat(args.judge, system, user, 120, json_mode=True)[0]
+
+    decision = plan.decide(day, chat, org=args.org)
+    print(f"{day}: {decision.kind} — {decision.reason}")
+    if decision.judge:
+        for score in sorted(decision.judge.get("scores", []), key=lambda s: -(s.get("score") or 0))[:5]:
+            print(f"  judge [{score.get('index')}] {score.get('score')}/10 {score.get('reason', '')}")
+    out = _run_dir("auto", decision.kind)
+    (out / "decision.json").write_text(json.dumps(decision.to_dict(), indent=2, ensure_ascii=False, default=str))
+    if decision.kind == "quiet" or not args.run:
+        if decision.kind != "quiet":
+            print("pass --run to generate the post")
+        return
+    post = ["--date", day.isoformat(), "--org", args.org]
+    if decision.kind == "greeting":
+        post += ["--greeting"]
+    elif decision.kind == "roundup":
+        post += ["--hot", str(decision.hot), "--since", str(decision.since)]
+    elif decision.kind == "announcement":
+        post += [f"--{decision.ref_kind}", decision.ref]
+    else:
+        for url in decision.sources:
+            post += ["--source", url]
+    main(["image", "--model", args.model, "--director", args.director, *post])
+    main(["caption", "--model", args.director, *post])
+
+
 def cmd_today(args) -> None:
     """Everything postable today, no model calls: the occasion, hot PRs, ecosystem news."""
     day = date.fromisoformat(args.date) if args.date else date.today()
@@ -630,6 +674,8 @@ CAPTION_GUIDE = {
     "pr": "Only state what the PR supports. Thank the contributor by handle; link the PR.",
     "roundup": "A roundup: open with the week's totals, one short line per highlight, thank every "
                "contributor of the highlights by handle, link github.com/elixpo. Only the totals given.",
+    "release": "A release announcement: what is new for users, in two or three short lines from the release "
+               "notes; how to get it if the notes say; thank contributors named in the notes; link the release.",
     "greeting": "A greeting from the Elixpo team for the occasion: two or three warm sentences, no product "
                 "news, no link needed (for a birthday, link the person's page).",
     "ecosystem": "News from a project Elixpo builds on: say what happened, credit the source by name, link it. "
@@ -803,6 +849,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--hot", type=int, help="add the top N (1-5) merged PRs from the org, ranked without a model")
         p.add_argument("--since", type=int, default=7, help="days back for --hot and --ecosystem (default 7)")
         p.add_argument("--org", default="elixpo")
+        p.add_argument("--release", help="owner/repo@tag: a release of an Elixpo project")
         p.add_argument("--greeting", action="store_true",
                        help="a greeting for the active festival, birthday or Elixpo event")
         p.add_argument("--ecosystem", type=int, help="top N recent items from config/news_sources.yaml feeds")
@@ -829,6 +876,16 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--subtitle", default="")
         p.add_argument("--note", action="append", help="small context note, up to two")
         p.add_argument("--url", default="", help="bottom-right url; default elixpo.com")
+
+    auto = sub.add_parser("auto", help="decide today's post: greeting, announcement, roundup, ecosystem or quiet")
+    auto.add_argument("--date", help="YYYY-MM-DD; default today")
+    auto.add_argument("--judge", default="openai/gpt-5.4-nano", help="text model that rates candidates")
+    auto.add_argument("--director", default="openai/gpt-5.4-nano", help="text model for scene and caption")
+    auto.add_argument("--model", default=DEFAULT_IMAGE_MODEL)
+    auto.add_argument("--org", default="elixpo")
+    auto.add_argument("--run", action="store_true", help="also generate the image and caption")
+    auto.add_argument("--allow-paid", action="store_true")
+    auto.set_defaults(func=cmd_auto)
 
     today_cmd = sub.add_parser("today", help="what's postable: occasion, hot PRs, ecosystem news (no model)")
     today_cmd.add_argument("--date", help="YYYY-MM-DD; default today")

@@ -34,3 +34,37 @@ feeds:
 #   - {id: pycon-india-2027, name: PyCon India 2027, start: 2027-09-24, end: 2027-09-27,
 #      url: "https://in.pycon.org/2027/", note: "Elixpo folks attending"}
 events: []
+
+# The major Elixpo projects, watched every day for announcements worth their own post
+# (agents/news/watch.py): new minor/major releases and big merged features, GSoC projects first.
+# Maintainers can force a PR with the `announce` label or keep it out with `no-announce`.
+watch:
+  repos:
+    - {repo: elixpo/crumb.elixpo, project: crumb,    gsoc: true}
+    - {repo: elixpo/sketch.elixpo, project: lixsketch, gsoc: true}
+    - {repo: elixpo/blogs.elixpo, project: lixblogs, gsoc: true}
+    - {repo: elixpo/falera,       project: falera,   gsoc: true}
+    - {repo: elixpo/accounts.elixpo, project: accounts}
+    - {repo: elixpo/mails.elixpo,  project: mails}
+    - {repo: elixpo/agent.elixpo,  project: agent}
+    - {repo: elixpo/elixpo,        project: elixpo}
+    - {repo: elixpo/status.elixpo, project: status}
+    - {repo: elixpo/gsoc,          project: gsoc}
+  announce_labels: [announce]
+  skip_labels: [no-announce]
+  days: 3              # how far back an announcement can still go out
+  size_check_from: 5   # rule score at which the PR's size is fetched (one API call each)
+  min_score: 7         # rule score a candidate needs before the judge sees it
+
+# How `python -m agents.news.trial auto` decides what to post each day (at most one post a day).
+# Order: an occasion on its actual day, a big announcement from a watched project, the weekly
+# roundup, then ecosystem news the judge rates highly enough; otherwise a quiet day.
+schedule:
+  roundup_weekday: friday
+  roundup_days: 7
+  roundup_highlights: 4
+  roundup_min_merged: 5
+  ecosystem_days: 4          # only fresh news
+  judge_max_items: 10
+  ecosystem_min_score: 7     # out of 10
+  announcement_min_score: 7  # judge score out of 10 for a single-project announcement

@@ -16,7 +16,8 @@ def test_housekeeping_is_never_news():
     assert picks.classify("release: prepare Crumb v1.9.0")[1] == "release"
     assert picks.classify("feat: export to PNG")[1] == "feature"
     assert picks.classify("fix(security): cap guesses on 2FA codes")[1] == "fix"
-    assert picks.classify("[ELIXPO] Add unit tests for renderGraphSVG")[1] == "feature"  # "Add" wins
+    assert picks.classify("[ELIXPO] Add unit tests for renderGraphSVG")[1] == "tests"  # tests before "add"
+    assert picks.classify("[ELIXPO] Add accessible dialog semantics")[1] == "feature"
     assert picks.classify('fix: make the "Add to a collection" picker accessible')[1] == "fix"  # prefix wins
     assert picks.classify("feat(a11y)!: accessible canvas")[1] == "feature"
 

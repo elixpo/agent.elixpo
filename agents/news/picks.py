@@ -26,14 +26,15 @@ SKIP = re.compile(
     r"^(chore|ci|build|style|deps?|bump|merge|revert|release-please)\b|\[chore\]|"
     r"\bdependabot\b|\bbump\b.*\bfrom\b|readme|copyright|typo|lockfile|retired elixpoo|elixpoo v2 project workflows"
 )
-# (pattern, weight): the first match sets the base score.
+# (pattern, weight, kind): the first match sets the base score. Tests and docs come before the
+# generic "add" keyword, so "Add unit tests for X" is tests, not a feature.
 KINDS = [
     (re.compile(r"^release\b|\brelease v?\d|\bv\d+\.\d+"), 3.0, "release"),
+    (re.compile(r"^test|\bunit tests?\b|\btests? for\b"), 1.5, "tests"),
+    (re.compile(r"^docs?\b|\bguide\b|\bdocument"), 1.0, "docs"),
     (re.compile(r"^feat|\badd(s|ed)?\b|\bnew\b|\bintroduc|\bsupport"), 3.0, "feature"),
     (re.compile(r"^fix|\bsecurity\b|\bfix(es|ed)?\b|\bguard\b|\bcap\b"), 2.0, "fix"),
     (re.compile(r"^perf|\bfaster\b|\bspeed"), 2.0, "performance"),
-    (re.compile(r"^test|\bunit tests?\b|\btests? for\b"), 1.5, "tests"),
-    (re.compile(r"^docs?\b|\bguide\b|\bdocument"), 1.0, "docs"),
     (re.compile(r"^refactor|\bclean ?up\b"), 1.0, "refactor"),
 ]
 

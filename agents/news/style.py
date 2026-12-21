@@ -72,6 +72,22 @@ def theme_for(day: date, calendar: dict[str, Any] | None = None) -> Theme:
     raise ValueError(f"no season covers month {day.month}")
 
 
+def occasion_on(day: date, calendar: dict[str, Any] | None = None) -> Theme | None:
+    """The occasion whose actual day is today (not its lead-in window): a birthday, a festival's
+    first day, or an Elixpo event's first day. None on ordinary days."""
+    calendar = calendar or load_calendar()
+    theme = theme_for(day, calendar)
+    if theme.kind == "birthday":
+        return theme
+    if theme.kind == "season":
+        return None
+    festival = next(f for f in calendar.get("festivals") or [] if f["id"] == theme.id)
+    for _, _, first, _ in _windows(festival, day.year, {}):
+        if first == day:
+            return theme
+    return None
+
+
 def season_for(day: date, calendar: dict[str, Any] | None = None) -> str:
     calendar = calendar or load_calendar()
     return next(season["id"] for season in calendar["seasons"] if day.month in season["months"])
