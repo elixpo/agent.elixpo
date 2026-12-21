@@ -7,6 +7,7 @@
     python -m agents.news.trial image    --model <image model> [prompt options] [--director <text model> --pr ...]
     python -m agents.news.trial compare  --models a,b,c [prompt options] [--director <text model> --pr ...]
     python -m agents.news.trial compare-text --task caption|direct --models a,b (--pr ... | --news ...)
+    python -m agents.news.trial clean-reference brand/references/<file>.jpg [--model ...]
     python -m agents.news.trial caption  --model <text model> --pr owner/repo#N [--theme ...]
 
 `direct` asks a text model to choose one activity from config/art_style.yaml that fits the
@@ -38,11 +39,8 @@ from agents.news import style as art
 
 API = "https://gen.pollinations.ai"
 OUT = settings.root / "news-trials"
-# Served from the PR #90 branch until it merges; then switch "feat/news-calendar-art-style" to "main".
-DEFAULT_REFERENCE = (
-    "https://raw.githubusercontent.com/elixpo/agent.elixpo/feat/news-calendar-art-style/"
-    "brand/references/cozy-winter-2026.jpg"
-)
+# References are served from the PR #90 branch until it merges; then switch it to "main".
+RAW = "https://raw.githubusercontent.com/elixpo/agent.elixpo/feat/news-calendar-art-style/"
 BANNED = ["revolutionary", "game-changing", "game changing", "excited to announce", "unlock",
           "leverage", "seamless", "accepted into gsoc", "selected for gsoc"]
 # Response headers worth keeping: Pollinations reports usage and cost in some of these.
@@ -347,7 +345,15 @@ def _image_setup(args) -> tuple[art.Theme, dict, str, str | None]:
     direction = _direction(args, theme, style)
     prompt = art.image_prompt(theme, project=direction.get("project"), scene=direction.get("scene") or "",
                               activity=direction.get("activity"), style=style)
-    reference = None if args.reference == "none" else args.reference
+    if args.reference == "none":
+        reference = None
+    elif args.reference == "auto":
+        day = date.fromisoformat(args.date) if args.date else date.today()
+        reference = RAW + art.reference_for(theme, day, style)
+    else:
+        reference = args.reference
+    print(f"theme {theme.id} · activity {direction.get('activity') or art.DEFAULT_ACTIVITY} · "
+          f"reference {reference.rsplit('/', 1)[-1] if reference else 'none'} · prompt {len(prompt)} chars")
     return theme, direction, prompt, reference
 
 
@@ -524,6 +530,42 @@ def cmd_compare_text(args) -> None:
     print(f"\nreport: {out / 'report.md'}")
 
 
+CLEAN_PROMPT = (
+    "Remove every piece of lettering from this illustration: the words on the ribbon banner, the logo and "
+    "tagline in the bottom left, and the web address at the bottom. Leave the ribbon blank parchment and the "
+    "bottom strip plain ground. Keep the white E on the panda's red badge. Change nothing else: same drawing, "
+    "colours, characters and composition."
+)
+
+
+def cmd_clean_reference(args) -> None:
+    """Ask an image-edit model to strip the lettering from a reference image; review before using it."""
+    import base64
+
+    _check_free("image", args.model, args.allow_paid)
+    source = Path(args.file)
+    data_uri = "data:image/jpeg;base64," + base64.b64encode(source.read_bytes()).decode()
+    body = {"model": args.model, "prompt": CLEAN_PROMPT, "image": data_uri, "size": "1920x1080"}
+    started = time.monotonic()
+    response = httpx.post(f"{API}/v1/images/edits", json=body, headers=_headers(), timeout=300)
+    seconds = round(time.monotonic() - started, 1)
+    if response.status_code != 200:
+        _fail(response)
+    item = (response.json().get("data") or [{}])[0]
+    if item.get("b64_json"):
+        image = base64.b64decode(item["b64_json"])
+    elif item.get("url"):
+        image = httpx.get(item["url"], timeout=120, follow_redirects=True).content
+    else:
+        sys.exit(f"no image in the response: {response.text[:300]}")
+    out = _run_dir("clean", args.model)
+    path = out / f"{source.stem}-clean.jpg"
+    path.write_bytes(image)
+    (out / "meta.json").write_text(json.dumps({"source": str(source), "model": args.model, "seconds": seconds,
+                                               "cost_headers": _cost_headers(response)}, indent=2) + "\n")
+    print(f"{path} ({seconds}s). Check it, then copy it over {source} if it is clean.")
+
+
 def main(argv: list[str] | None = None) -> None:
     style = art.load_style()
     parser = argparse.ArgumentParser(prog="python -m agents.news.trial", description=__doc__,
@@ -553,7 +595,8 @@ def main(argv: list[str] | None = None) -> None:
         prompt_args(p)
         news_args(p)
         p.add_argument("--director", help="text model that picks activity, project, scene and title from --pr/--news")
-        p.add_argument("--reference", default=DEFAULT_REFERENCE, help="public image URL, or 'none'")
+        p.add_argument("--reference", default="auto",
+                       help="auto (per season, from art_style.yaml), a public image URL, or 'none'")
         p.add_argument("--seed", type=int, default=42)
         p.add_argument("--width", type=int, default=1920)
         p.add_argument("--height", type=int, default=1080)
@@ -594,6 +637,12 @@ def main(argv: list[str] | None = None) -> None:
     compare_text.add_argument("--models", required=True, help="comma-separated text models")
     compare_text.add_argument("--timeout", type=float, default=120)
     compare_text.set_defaults(func=cmd_compare_text)
+
+    clean = sub.add_parser("clean-reference", help="remove the lettering from a reference image")
+    clean.add_argument("file", help="e.g. brand/references/cozy-winter-2026.jpg")
+    clean.add_argument("--model", default="microsoft/mai-image-2.7")
+    clean.add_argument("--allow-paid", action="store_true")
+    clean.set_defaults(func=cmd_clean_reference)
 
     args = parser.parse_args(argv)
     args.func(args)

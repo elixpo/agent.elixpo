@@ -32,7 +32,12 @@ def test_seasons_cover_every_month_once() -> None:
 
 def test_text_and_logo_are_never_left_to_the_model() -> None:
     assert STYLE["lettering"]["mode"] in {"overlay", "model"}
-    assert "letters or words" in STYLE["base"]["avoid"]
+    assert "only lettering" in STYLE["base"]["lettering_rule"]
+    assert "blank" in STYLE["base"]["composition"]
+    # Naming text in the avoid list makes models draw it; the lettering rule says it positively.
+    assert not any(word in STYLE["base"]["avoid"] for word in ("letters", "words", "logo", "URL"))
+    for path in STYLE["references"].values():
+        assert (ROOT / path).is_file(), path
     assert "#Elixpo" in STYLE["caption"]["hashtags"]["always"]
 
 

@@ -72,6 +72,17 @@ def theme_for(day: date, calendar: dict[str, Any] | None = None) -> Theme:
     raise ValueError(f"no season covers month {day.month}")
 
 
+def season_for(day: date, calendar: dict[str, Any] | None = None) -> str:
+    calendar = calendar or load_calendar()
+    return next(season["id"] for season in calendar["seasons"] if day.month in season["months"])
+
+
+def reference_for(theme: Theme, day: date, style: dict | None = None) -> str:
+    """Repo path of the reference image: the theme's own, else its season's, else the default."""
+    refs = (style or load_style())["references"]
+    return refs.get(theme.id) or refs.get(season_for(day)) or refs["default"]
+
+
 def theme_by_id(theme_id: str, calendar: dict[str, Any] | None = None) -> Theme:
     calendar = calendar or load_calendar()
     if theme_id == "birthday":
@@ -114,25 +125,21 @@ def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", a
         act = allowed[activity]
         setting = f"Setting: {act['setting']}, dressed up for {theme.name} with a few touches of: {art['scene']}."
         around = f"Around her: {', '.join(act['props'])}, plus one or two of {', '.join(art['props'])}."
-    parts = [
-        f"{base['medium']}.",
-        f"Format: {base['format']}.",
-        f"{setting} Palette: {', '.join(art['palette'])}. Background: {base['background']}.",
-        f"{base['mascot']} Outfit: {art['outfit']}.",
-        f"{around} Small friends: {', '.join(art['friends'])}.",
-    ]
+    # Most important first: some models read only the start of a long prompt.
+    parts = [f"{base['medium']}, {base['format']}.", f"{base['mascot']} Outfit: {art['outfit']}."]
+    if scene:
+        words = scene.split()
+        parts.append(f"The moment: {' '.join(words[:style['scene']['max_words']])}.")
     if project:
         motif = style["projects"][project]
         parts.append(f"In this picture: {motif['motif']}, with touches of {motif['color']}.")
-    if scene:
-        words = scene.split()
-        limit = style["scene"]["max_words"]
-        parts.append(f"The moment: {' '.join(words[:limit])}.")
     parts += [
+        f"{setting} {around} Small friends: {', '.join(art['friends'])}.",
+        f"Palette: {', '.join(art['palette'])}. Background: {base['background']}.",
         f"Composition: {base['composition']}.",
         f"Lighting: {base['lighting']}. Mood: {art['mood']}.",
     ]
     if art.get("notes"):
         parts.append(" ".join(str(art["notes"]).split()))
-    parts.append(f"Avoid: {base['avoid']}.")
+    parts += [f"{base['lettering_rule']}.", f"Avoid: {base['avoid']}."]
     return " ".join(" ".join(part.split()) for part in parts)

@@ -119,3 +119,19 @@ def test_cost_estimates():
     assert estimate_cost(per_mp, 1920, 1080, True) == pytest.approx(0.1555, abs=1e-3)
     assert estimate_cost(tokens, 1920, 1080, True) is None
     assert price_label(tokens).endswith("per 1M image tokens")
+
+
+def test_reference_follows_season():
+    style = art.load_style()
+    christmas = art.theme_by_id("christmas")
+    assert art.reference_for(christmas, date(2026, 12, 25), style) == style["references"]["winter"]
+    assert art.reference_for(art.theme_by_id("summer"), date(2027, 5, 1), style) == style["references"]["summer"]
+    assert art.reference_for(art.theme_by_id("diwali"), date(2027, 10, 29), style) == style["references"]["default"]
+
+
+def test_prompt_puts_lumi_first_and_never_names_text_to_avoid():
+    prompt = art.image_prompt(art.theme_by_id("summer"), activity="barbecue", scene="Lumi flips corn cobs")
+    assert prompt.index("Lumi, the Elixpo panda") < prompt.index("Setting:")
+    assert prompt.index("The moment:") < prompt.index("Composition:")
+    avoid = prompt.split("Avoid:")[1]
+    assert not any(word in avoid for word in ("letters", "words", "logo", "URL"))

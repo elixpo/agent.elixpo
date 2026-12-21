@@ -20,9 +20,14 @@
 
 version: 1
 
-# Reference image(s) passed to models that accept them, to hold the style steady.
+# Reference image per season, passed to models that accept one to hold the style steady.
+# A festival uses the reference of the season it falls in; `default` covers the rest.
+# References must carry NO lettering (title, logo, URL): models copy whatever text they see.
+# Make a clean one with `python -m agents.news.trial clean-reference <file>`.
 references:
-  - brand/references/cozy-winter-2026.jpg  # "Cozy Winter with Elixpo!", the style anchor
+  winter: brand/references/cozy-winter-2026.jpg  # still has its lettering; replace with a cleaned copy
+  summer: brand/references/summer-barbecue-2026.jpg  # mai-image-2.7 trial, 22 Dec 2026, no lettering
+  default: brand/references/summer-barbecue-2026.jpg
 
 base:
   format: 16:9 landscape, 1920x1080
@@ -39,16 +44,18 @@ base:
     Always a panda: never a bear, cat, fox or dog. Exactly one panda in the whole picture,
     and it is Lumi: no second panda, panda toy, panda snowman or panda statue.
   composition: >-
-    Lumi centred; a curved parchment ribbon banner across the top third left EMPTY for the
-    title; space under the ribbon for one subtitle line; framing elements on the left and
-    right edges (trees, plants, props); one or two small animal friends; clear empty band
-    along the bottom edge for the logo and URL
+    Lumi centred; a curved blank parchment ribbon banner across the top third, plain and
+    unmarked; open sky under the ribbon; framing elements on the left and right edges (trees,
+    plants, props); one or two small animal friends; a plain strip of ground along the bottom
+    edge with nothing on it
+  # Said positively: listing "text, words, logo, URL" as things to avoid makes some models draw them.
+  lettering_rule: >-
+    The only lettering anywhere in the picture is the white E on Lumi's badge; the ribbon,
+    signs, books and every other surface are blank
   lighting: soft daylight, warm glow from lanterns or lights where the theme has them
   avoid: >-
     photorealism, 3D render, anime shading, glossy plastic look, neon, harsh shadows, dark,
-    navy or black backgrounds, any letters or words in the image except the E on Lumi's
-    badge, logos, watermarks, real people's faces, more than one panda, weapons, brand names
-    other than Elixpo, copying any logo, words or URL from the reference image
+    navy or black backgrounds, watermarks, real people's faces, a second panda, weapons
 
 lettering:
   # overlay: the pipeline draws the ribbon title, the subtitle, the Elixpo logo (bottom left)
