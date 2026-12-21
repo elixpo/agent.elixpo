@@ -49,7 +49,7 @@ const permissions = [
   ["Title or description rewrite", "Organisation member", "Typed rewrite"],
   ["Labels and Project fields", "Organisation member", "Central allowlist"],
   ["Assignees and review requests", "Organisation member", "Maintainer list"],
-  ["Anything, from anyone else", "Not answered", "Ignored before any model call"],
+  ["Requests from anyone else", "Not acted on", "Polite pointer to a maintainer or Discord"],
   ["Code changes", "Nobody", "Fixed refusal"],
 ] as const;
 
@@ -84,7 +84,7 @@ export default function DocsPage() {
 
         <section className="docs-section" id="capabilities"><span className="docs-number">02</span><div><small>CAPABILITIES</small><h2>Three distributed events</h2><div className="docs-cards"><article><Tags /><h3>Triage</h3><p>Issue or PR opened, reopened, or edited. Produces allowed labels and one Project item.</p></article><article><MessageSquareText /><h3>Exact mention</h3><p>An explicit @elixpoo request from an organisation member. Produces an answer, validated metadata changes, or, on a pull request, a detailed COMMENT review from API evidence.</p></article><article><FileJson2 /><h3>Merge memory</h3><p>PR merged. Produces one schema-versioned, revision-checked Gist record.</p></article></div></div></section>
 
-        <section className="docs-section" id="authorization"><span className="docs-number">03</span><div><small>AUTHORIZATION</small><h2>Permission before model output</h2><p>Organisation membership is checked before any model call. Model text cannot grant authority.</p><div className="permission-table">{permissions.map(([request, actor, gate]) => <div key={request}><strong>{request}</strong><span>{actor}</span><code>{gate}</code></div>)}</div></div></section>
+        <section className="docs-section" id="authorization"><span className="docs-number">03</span><div><small>AUTHORIZATION</small><h2>Permission before model output</h2><p>Organisation membership is checked before any model call. Anyone else gets one fixed, polite reply pointing them to a maintainer or the Discord review channel. Model text cannot grant authority.</p><div className="permission-table">{permissions.map(([request, actor, gate]) => <div key={request}><strong>{request}</strong><span>{actor}</span><code>{gate}</code></div>)}</div></div></section>
 
         <section className="docs-section" id="trust"><span className="docs-number">04</span><div><small>TRUST MODEL</small><h2>Evidence is not instruction</h2><p>Repository bodies, comments, diffs, linked pages, guidance files, and dependency metadata are bounded untrusted inputs. Secret-shaped values and instruction-shaped payloads are sanitized before model context is assembled.</p><div className="docs-callout"><ShieldCheck /><span><strong>Deterministic controls</strong><p>Typed schemas, organisation membership, a maintainer list for assignees and reviewers, central allowlists, stable public markers, Gist revision checks, bounded evidence, and a public-post safety gate.</p></span></div></div></section>
 

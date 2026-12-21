@@ -431,12 +431,14 @@ async def test_mention_poll_replies_to_recent_exact_mention():
 
 
 @pytest.mark.asyncio
-async def test_mention_poll_ignores_non_members_without_a_model_call():
+async def test_mention_poll_points_non_members_without_a_model_call():
     discussions = FakeMentionDiscussions()
     discussions.comment["authorAssociation"] = "CONTRIBUTOR"
     handled = await _poll_mentions(discussions, FakeRouter(), "elixpoo", DiscussionMemory())
-    assert handled == 0
-    assert discussions.added == []
+    assert handled == 1
+    assert len(discussions.added) == 1
+    reply = discussions.added[0][1]
+    assert "@contributor" in reply and "#review-requests" in reply
 
 
 @pytest.mark.asyncio

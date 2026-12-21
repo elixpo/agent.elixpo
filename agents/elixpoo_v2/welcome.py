@@ -16,13 +16,13 @@ from typing import Any
 
 import httpx
 import structlog
+from lib.elixpoo_policy import DISCORD_INVITE
 
 from agents.elixpoo_v2.core import has_marker, public_body
 
 log = structlog.get_logger()
 
 OWNER = "elixpo"
-DISCORD_INVITE = "https://discord.gg/PpUYZy65G8"
 PORTFOLIO_URL = "https://me.elixpo.com"
 OPERATION = "pr-welcome"
 # Every author gets the welcome, maintainers and bots included, except elixpoo

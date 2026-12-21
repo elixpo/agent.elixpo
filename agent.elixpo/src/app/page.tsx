@@ -31,7 +31,7 @@ const capabilities = [
 const protocol = [
   ["01", "Event", "A repository emits an issue, pull request, review, merge, or exact mention event."],
   ["02", "Evidence", "The central runtime loads bounded GitHub API evidence and treats repository text as untrusted data."],
-  ["03", "Decision", "Only organisation members are answered. A model may propose a typed result; deterministic policy validates scope, people, and idempotency."],
+  ["03", "Decision", "Organisation members are answered; others get a polite pointer to a maintainer. A model may propose a typed result; deterministic policy validates scope, people, and idempotency."],
   ["04", "Action", "Only an allowlisted project-management mutation or disclosed public comment may be published."],
 ] as const;
 

@@ -13,6 +13,7 @@ from typing import Any
 
 import structlog
 import yaml
+from lib.elixpoo_policy import guest_reply_text
 
 from agents.elixpoo_v2.core import (
     MetadataAction,
@@ -233,10 +234,17 @@ async def mention_one(api, router, event: dict, config: dict, project=None) -> d
     if not contains_exact_mention(request):
         return {"status": "ignored", "reason": "no exact @elixpoo mention"}
     actor = str((event.get("sender") or {}).get("login") or os.getenv("GITHUB_ACTOR", ""))
-    # Only Elixpo organisation members can direct elixpoo. Anyone else is ignored
-    # quietly, before any comment read or model call.
+    # Only Elixpo organisation members can direct elixpoo. Anyone else gets one
+    # fixed, polite pointer per thread, with no model call.
     if not await _is_member(api, owner, actor, _actor_association(event, subject, actor)):
-        return {"status": "ignored", "reason": "not an organisation member", "actor": actor}
+        comments_read = await api.get_issue_comments(owner, repo, number)
+        guest_key = event_key(repository, "mention-guest", number, actor.casefold())
+        if has_marker(comments_read, "mention-guest", guest_key):
+            return {"status": "ignored", "reason": "not an organisation member; already pointed", "actor": actor}
+        posted = await api.create_issue_comment(
+            owner, repo, number, public_body(guest_reply_text(actor), "mention-guest", guest_key)
+        )
+        return {"status": "guest", "actor": actor, "url": (posted or {}).get("html_url", "")}
     comments = await api.get_issue_comments(owner, repo, number)
     delivery = str(
         os.getenv("GITHUB_DELIVERY", "")

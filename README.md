@@ -21,7 +21,7 @@ Participating repositories install thin callers from [`distribution/workflows`](
 - exact mentions (including requested PR reviews);
 - merged-change memory.
 
-Mentions from anyone outside the Elixpo organisation are ignored before any model call. A scheduled sweep posts one welcome comment on every open pull request. See [`docs/elixpoo-agentic-system.md`](docs/elixpoo-agentic-system.md) for when models are and are not used.
+Mentions from anyone outside the Elixpo organisation get one fixed, polite pointer to a maintainer or the Discord review channel, with no model call. A scheduled sweep posts one welcome comment on every open pull request. See [`docs/elixpoo-agentic-system.md`](docs/elixpoo-agentic-system.md) for when models are and are not used.
 
 Permissions, label and Project-field allowlists, idempotency, revision checks, and mutation authorization are deterministic. Pollinations models are reached only through `rtk.Router` for classification, rewriting, summaries, answers, and review reasoning. Public generated text passes the safety route before publication.
 

@@ -13,7 +13,7 @@ Elixpoo v2 manages GitHub project records; it does not modify product code. Thre
 
 ## Trust model
 
-Repository content is untrusted evidence. The runtime sanitizes instruction-shaped text and secret-like values before including them in model context. A Pydantic action schema rejects extra operations. Deterministic code then checks organisation membership, the maintainer list for assignees and reviewers, and central allowlists. Mentions from anyone outside the organisation are ignored before any model call. Public model-authored output passes the safety model and receives a disclosure plus an operation marker.
+Repository content is untrusted evidence. The runtime sanitizes instruction-shaped text and secret-like values before including them in model context. A Pydantic action schema rejects extra operations. Deterministic code then checks organisation membership, the maintainer list for assignees and reviewers, and central allowlists. Mentions from anyone outside the organisation get one fixed, polite pointer to a maintainer or the Discord review channel, with no model call. Public model-authored output passes the safety model and receives a disclosure plus an operation marker.
 
 Requested reviews of forked pull requests use GitHub API metadata and diffs. V1 neither checks out nor executes fork code, and no caller uses `pull_request_target`.
 

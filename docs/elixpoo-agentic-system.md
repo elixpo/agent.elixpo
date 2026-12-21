@@ -76,8 +76,11 @@ Elixpo repository that has the mentions caller.
   - **Only Elixpo organisation members are answered.** The check uses GitHub's
     `author_association` (`OWNER` or `MEMBER`) on the comment, review or item.
     The org membership API is the fallback; it needs the "Members: read" org
-    permission on `ELIXPOO_GITHUB_AGENTIC_TOKEN`. Anyone else is ignored
-    quietly, before any model call.
+    permission on `ELIXPOO_GITHUB_AGENTIC_TOKEN`. Anyone else gets one fixed,
+    polite reply per thread: mention a maintainer, or post in `#review-requests`
+    on Discord. No model call, and no second reply in the same thread.
+  - elixpoo is an org owner, so its own comments carry `OWNER`. The own-post
+    check runs before the member check, so it never answers itself.
   - Duplicates are detected by an idempotency marker.
   - Requests to change code are declined with a fixed message and no model
     call. Elixpoo doesn't change code directly: it never edits files, pushes
@@ -133,8 +136,9 @@ in their own words) on a pull request.
 - **Weekly Q&A:** at most one per day, with the same cooldown; one draft call
   plus the safety gate.
 - **Where:** all Discussions live in `elixpo/elixpo`.
-- **Replies:** only to org members (`authorAssociation` `OWNER` or `MEMBER`)
-  who mention the bot. The every-10-minutes `poll-mentions` schedule reads
+- **Replies:** model replies only to org members (`authorAssociation` `OWNER`
+  or `MEMBER`) who mention the bot. Anyone else gets the same fixed, polite
+  pointer as on issues and PRs, once per Discussion. The every-10-minutes `poll-mentions` schedule reads
   GraphQL cursors and calls no model unless it finds a new mention from a
   member. Requests to change code get the same fixed refusal.
 
@@ -153,7 +157,7 @@ in their own words) on a pull request.
 ## Cost controls
 
 1. **Code decides whether a model runs.** Mentions need an exact `@elixpoo`
-   from an org member, reviews run only when a member asks, triage skips bots
+   from an org member (others get a fixed reply), reviews run only when a member asks, triage skips bots
    and forks, and Discussions need a mood score and the cooldown.
 2. **Free-tier models only,** enforced by `rtk.model_audit`.
 3. **Shared TTL cache.**

@@ -81,11 +81,15 @@ def _mention(api, event):
     return asyncio.run(cli.mention_one(api, None, event, CONFIG))
 
 
-def test_non_members_are_ignored_without_a_model_call(planned) -> None:
+def test_non_members_get_one_polite_pointer_and_no_model_call(planned) -> None:
     api = FakeApi()
     result = _mention(api, _comment_event("@elixpoo retitle this", "contributor", "CONTRIBUTOR"))
-    assert result["reason"] == "not an organisation member"
-    assert planned["calls"] == 0 and api.comments == [] and api.updates == []
+    assert result["status"] == "guest"
+    assert planned["calls"] == 0 and api.updates == []
+    reply = api.comments[-1]["body"]
+    assert "@contributor" in reply and "maintainer" in reply and "discord.gg" in reply
+    again = _mention(api, _comment_event("@elixpoo please?", "contributor", "NONE"))
+    assert again["status"] == "ignored" and len(api.comments) == 1
 
 
 def test_membership_api_is_the_fallback(planned) -> None:

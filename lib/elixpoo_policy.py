@@ -31,6 +31,21 @@ CODING_REFUSAL_TEXT = (
     "picks this up."
 )
 
+DISCORD_INVITE = "https://discord.gg/PpUYZy65G8"
+
+
+def guest_reply_text(author: str) -> str:
+    """The fixed, polite reply to an @elixpoo mention from outside the organisation."""
+    greeting = f"Hi @{author}, thanks" if author else "Thanks"
+    return (
+        f"{greeting} for reaching out! 👋 elixpoo takes requests only from Elixpo maintainers, so it can't act "
+        "on this one itself.\n\n"
+        "- **Need a review or a hand?** Mention any maintainer here and they'll pick it up.\n"
+        f"- **Want a quicker answer?** Post this link in [#review-requests]({DISCORD_INVITE}) on our Discord "
+        "with one line on what you need."
+    )
+
+
 # GitHub's author_association values that mean "member of the repository's organisation".
 ORG_MEMBER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER"})
 
