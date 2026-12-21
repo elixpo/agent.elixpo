@@ -303,6 +303,10 @@ activities:
     setting: a cheerful market stall with a striped awning, Lumi arranging neat little boxes on the counter
     props: [baskets, small crates, bunting, a brass weighing scale]
     good_for: [new tools or packages, showcases, demos]
+  newspaper-bench:
+    setting: a park bench, Lumi reading a big open newspaper whose pages show only simple pictures and blank lines
+    props: [a cup of tea, a small stack of folded papers, a lamp post]
+    good_for: [ecosystem news, releases of tools we use, community and conference news]
   building-blocks:
     setting: a sunny playroom floor, Lumi stacking big wooden building blocks into a small tower
     props: [blocks with simple shapes and no letters, a toy crane, a rug]

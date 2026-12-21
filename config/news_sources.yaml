@@ -1,0 +1,36 @@
+# Ecosystem news for Elixpo's social posts: projects and communities we build on.
+#
+# `python -m agents.news.trial today` lists recent items from these feeds next to the hot
+# PRs and the active occasion; `--ecosystem N` turns the top items into a post, and
+# `--source <url>` makes a post from any page. Posts only state what the source says,
+# credit it ("via python.org"), and link it.
+#
+# weight: how close the project is to what Elixpo ships (3 = we depend on it directly).
+# keywords: when set, only items whose title matches one are kept (busy feeds).
+# All feeds checked on 22 Dec 2026.
+version: 1
+
+feeds:
+  - {id: python,      name: Python Insider,      via: python.org,       weight: 3, url: "https://blog.python.org/feeds/posts/default"}
+  - {id: psf,         name: Python Software Foundation, via: python.org, weight: 2, url: "https://pyfound.blogspot.com/feeds/posts/default"}
+  - {id: debian,      name: Debian News,         via: debian.org,       weight: 2, url: "https://www.debian.org/News/news"}
+  - {id: ubuntu,      name: Ubuntu Blog,         via: ubuntu.com,       weight: 1, url: "https://ubuntu.com/blog/feed",
+     keywords: [release, LTS, "Ubuntu 2"]}
+  - {id: rust,        name: Rust Blog,           via: rust-lang.org,    weight: 3, url: "https://blog.rust-lang.org/feed.xml"}
+  - {id: node,        name: Node.js Blog,        via: nodejs.org,       weight: 2, url: "https://nodejs.org/en/feed/blog.xml",
+     keywords: [release, LTS, "Node.js 2"]}
+  - {id: nextjs,      name: Next.js Blog,        via: nextjs.org,       weight: 2, url: "https://nextjs.org/feed.xml"}
+  - {id: django,      name: Django Weblog,       via: djangoproject.com, weight: 1, url: "https://www.djangoproject.com/rss/weblog/"}
+  - {id: cloudflare,  name: Cloudflare Blog,     via: cloudflare.com,   weight: 2, url: "https://blog.cloudflare.com/rss/",
+     keywords: [Workers, D1, R2, KV, Pages, "Durable Objects", developer]}
+  - {id: github,      name: GitHub Changelog,    via: github.blog,      weight: 2, url: "https://github.blog/changelog/feed/",
+     keywords: [Actions, Copilot, "pull request", Discussions, Projects, open source]}
+  - {id: pollinations, name: Pollinations releases, via: pollinations.ai, weight: 3,
+     url: "https://github.com/pollinations/pollinations/releases.atom"}
+  - {id: mozilla,     name: Mozilla Hacks,       via: mozilla.org,      weight: 1, url: "https://hacks.mozilla.org/feed/"}
+
+# Dated ecosystem events without a feed (PyCon India, FOSDEM, Debian release parties...).
+# Add an entry only once the organisers publish the date; the pipeline never guesses dates.
+#   - {id: pycon-india-2027, name: PyCon India 2027, start: 2027-09-24, end: 2027-09-27,
+#      url: "https://in.pycon.org/2027/", note: "Elixpo folks attending"}
+events: []

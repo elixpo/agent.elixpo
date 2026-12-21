@@ -147,16 +147,37 @@ def rank(items: list[dict], count: int, team: set[str]) -> list[dict]:
     return picks
 
 
-def hot_picks(count: int, days: int, org: str = "elixpo", today: date | None = None) -> list[dict]:
+def stats(items: list[dict], days: int) -> dict:
+    """Totals for the whole window, so a roundup never undercounts what was merged."""
+    people = [item for item in items
+              if (item.get("user") or {}).get("type") != "Bot"
+              and not (item.get("user") or {}).get("login", "").lower().endswith("[bot]")]
+    team = maintainers()
+    authors = {item["user"]["login"] for item in people}
+    return {"days": days, "merged": len(people),
+            "contributors": len(authors),
+            "community": len({a for a in authors if a.lower() not in team}),
+            "repos": len({item["repository_url"] for item in people})}
+
+
+def hot_picks(count: int, days: int, org: str = "elixpo", today: date | None = None) -> tuple[list[dict], dict]:
+    """Top `count` newsworthy PRs in the window, plus totals for the whole window."""
     count = max(1, min(MAX_PICKS, count))
     since = (today or date.today()) - timedelta(days=days)
-    return rank(search_merged(org, since), count, maintainers())
+    items = search_merged(org, since)
+    return rank(items, count, maintainers()), stats(items, days)
 
 
-def describe(prs: list[dict]) -> str:
+def describe(prs: list[dict], totals: dict | None = None) -> str:
     """The news text for the director and the caption writer. PR text is fenced as data."""
     blocks = []
-    if len(prs) > 1:
+    if totals:
+        blocks.append(
+            f"Roundup. In the last {totals['days']} days the Elixpo org merged {totals['merged']} PRs across "
+            f"{totals['repos']} repositories from {totals['contributors']} people "
+            f"({totals['community']} from the community). The highlights below are the hot picks; these "
+            "totals are the only numbers you may use.")
+    elif len(prs) > 1:
         authors = sorted({pr["author"] for pr in prs})
         blocks.append(f"Roundup of {len(prs)} merged PRs from {len({pr['repo'] for pr in prs})} repositories, "
                       f"by {', '.join('@' + a for a in authors)}.")
