@@ -37,12 +37,14 @@ def problems(configured: dict[str, str], catalog: list[dict[str, Any]]) -> list[
         model = by_name.get(name)
         if model is None:
             found.append(f"{role}: {name} is not in the Pollinations catalog")
-        elif model.get("paid_only"):
+        elif model.get("paid_only") is True:
             found.append(f"{role}: {name} ({model.get('name')}) is paid-only")
+        elif model.get("paid_only") is not False:
+            found.append(f"{role}: {name} has no confirmed free-tier status")
     return found
 
 
-def _catalog() -> list[dict[str, Any]]:
+def fetch_catalog() -> list[dict[str, Any]]:
     request = urllib.request.Request(MODELS_URL, headers={"user-agent": "elixpoo-model-audit"})
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 (fixed https URL)
         data = json.load(response)
@@ -51,7 +53,7 @@ def _catalog() -> list[dict[str, Any]]:
 
 def main() -> None:
     configured = configured_models(load_models_config(ROOT / "config/models.yaml"))
-    found = problems(configured, _catalog())
+    found = problems(configured, fetch_catalog())
     for line in found:
         print(f"::error::{line}")
     if found:

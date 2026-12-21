@@ -1,8 +1,6 @@
-"""Shared safety gate for deterministic public GitHub publications."""
+"""Shared safety gate for public GitHub publications."""
 
 from __future__ import annotations
-
-import re
 
 from rtk.models import Message
 
@@ -29,5 +27,5 @@ async def safety_check(router, body: str) -> None:
         max_tokens=40,
     )
     verdict = (response.choices[0].message.content or "").strip().casefold()
-    if re.search(r"\bunsafe\b", verdict) or not re.search(r"\bsafe\b", verdict):
-        raise UnsafePublication(f"public-post safety gate returned: {verdict[:120] or 'empty'}")
+    if verdict != "safe":
+        raise UnsafePublication("Public-post safety gate did not explicitly approve the text")
