@@ -43,14 +43,16 @@ base:
     in the centre foreground, about one third of the image height, wearing the theme's outfit.
     Always a panda: never a bear, cat, fox or dog. Exactly one panda in the whole picture,
     and it is Lumi: no second panda, panda toy, panda snowman or panda statue.
+  # Leaves room for the overlay slots (see `lettering`): open sky at the top centre, quiet
+  # foliage or sky at mid-height on both edges, plain ground in both bottom corners.
   composition: >-
-    Lumi centred; a curved blank parchment ribbon banner across the top third, plain and
-    unmarked; open sky under the ribbon; framing elements on the left and right edges (trees,
-    plants, props); one or two small animal friends; a plain strip of ground along the bottom
-    edge with nothing on it
+    Lumi in the centre, her head below the top third; open, blank, uncluttered warm sky
+    across the top centre; framing elements (trees, plants, props) on the left and right
+    edges, kept soft and simple at mid-height; one or two small animal friends near Lumi;
+    plain, empty ground in the bottom-left and bottom-right corners
   # Said positively: listing "text, words, logo, URL" as things to avoid makes some models draw them.
   lettering_rule: >-
-    The only lettering anywhere in the picture is the white E on Lumi's badge; the ribbon,
+    The only lettering anywhere in the picture is the white E on Lumi's badge; the sky,
     signs, books and every other surface are blank
   lighting: soft daylight, warm glow from lanterns or lights where the theme has them
   avoid: >-
@@ -58,14 +60,23 @@ base:
     navy or black backgrounds, watermarks, real people's faces, a second panda, weapons
 
 lettering:
-  # overlay: the pipeline draws the ribbon title, the subtitle, the Elixpo logo (bottom left)
-  # and "elixpo.com" (bottom centre) on top of the generated image, in a rounded hand-lettered
-  # font. Exact spelling and an exact logo every time. Switch to `model` only if the trials
-  # show a free model that spells reliably.
+  # overlay: agents/news/compose.py draws every readable thing on the generated image, on
+  # ivory cards so it reads on any background. Exact spelling and the real logo every time.
+  #   top centre    title (+ subtitle)       the headline
+  #   left / right  up to two small notes    context: "PR #86 · merged", "thanks @koustavx08", "v2.4"
+  #   bottom left   the Elixpo wordmark      "Elixpo · Built in the Open"
+  #   bottom right  url                      elixpo.com, or the project's own domain
   mode: overlay
+  font: brand/fonts/Fredoka.ttf  # SIL Open Font License, brand/fonts/Fredoka-OFL.txt
+  ink: "#3B2A20"    # warm dark brown, matches the storybook linework
+  paper: "#FFF8EB"  # the base ivory
+  edge: "#8A6446"   # card outline
   title_max_chars: 32
   subtitle_max_chars: 60
-  logo: brand/elixpo-logo-lockup.png  # "Elixpo · Built in the Open." lockup; to be added from brand-production
+  notes_max: 2
+  note_max_chars: 28
+  # Cut from brand-production branding/brand/elixpo_word_mask_text.png by scripts/extract_wordmark.py.
+  logo: brand/elixpo-wordmark.png
   url: elixpo.com
 
 # Per-theme art direction. palette: 3–5 colours; scene: setting; props: things around Lumi;
@@ -234,7 +245,7 @@ projects:
 # still sets palette, outfit, friends and mood; an activity sets where Lumi is, what she is
 # doing and what is around her. `themes` limits an activity to those theme ids or kinds
 # (season, festival, elixpo, birthday); leave it out for "any".
-# Every activity keeps the base composition: one Lumi, empty ribbon on top, clear bottom band.
+# Every activity keeps the base composition: one Lumi, open sky top centre, plain bottom corners.
 activities:
   cosy-outdoors:
     setting: the theme's own outdoor scene, Lumi standing in the middle with something warm to hold
