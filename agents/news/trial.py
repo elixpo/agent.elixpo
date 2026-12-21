@@ -44,7 +44,7 @@ from urllib.parse import quote
 import httpx
 from lib.config import settings
 
-from agents.news import picks, plan, sources, watch
+from agents.news import evergreen, picks, plan, sources, watch
 from agents.news import style as art
 from agents.news.compose import Compositor, Lettering, compose_file
 
@@ -201,6 +201,21 @@ def _news(args, theme: art.Theme) -> dict:
         prs, totals = _prs(args)
         kind = "roundup" if totals or len(prs) > 1 else "pr"
         return {"kind": kind, "text": picks.describe(prs, totals), "prs": prs}
+    if getattr(args, "issues", None):
+        found = evergreen.good_first_issues(watch.config()["repos"], args.issues)
+        if not found:
+            sys.exit("no open, unassigned good first issues in the watched projects")
+        return {"kind": "issues", "text": evergreen.describe_issues(found), "prs": [],
+                "sources": [issue["url"] for issue in found]}
+    if getattr(args, "spotlight", None):
+        repos = {r["repo"]: r for r in watch.config()["repos"]}
+        if args.spotlight not in repos:
+            sys.exit(f"--spotlight must be a watched repo: {', '.join(repos)}")
+        spot = evergreen.project_spotlight(repos[args.spotlight])
+        return {"kind": "spotlight", "text": evergreen.describe_spotlight(spot), "prs": [], "sources": [spot["url"]]}
+    if getattr(args, "season", False):
+        return {"kind": "season", "text": f"A mood post from Lumi for {theme.name}: no news, just a warm hello "
+                f"from the Elixpo team for the season.", "prs": []}
     if getattr(args, "release", None):
         try:
             release = watch.fetch_release(args.release)
@@ -249,6 +264,14 @@ KIND_GUIDE = {
                "version with a warm hook (e.g. \"Crumb 1.9 is here\"). Subtitle: the one or two changes users "
                "will notice most, from the release notes. Notes: e.g. \"v1.9.0 is out\", \"thanks @handle\". "
                "Set project to the released project.",
+    "issues": "A warm call to contribute: the listed good first issues are open for newcomers. Title: an "
+              "inviting hook (e.g. \"Your first PR starts here\"). Subtitle: what kind of tasks are waiting. "
+              "Notes: e.g. \"3 good first issues\", \"github.com/elixpo\". Pick a welcoming activity.",
+    "spotlight": "A spotlight on one Elixpo project: what it is and who it's for, from the README. Title: the "
+                 "project's name with a friendly hook. Subtitle: what it does, in plain words. Notes: e.g. "
+                 "\"open source\", \"GSoC 2027 project\" (only if stated). Set project to it.",
+    "season": "A mood post with no news: a warm hello from Lumi for the season. The title may name the season. "
+              "Keep it simple and cosy; no claims about Elixpo's work.",
     "greeting": "A greeting for the occasion: here the title IS the greeting (it may name the festival or the "
                 "birthday person), the subtitle a short warm line from the Elixpo team. Notes are optional "
                 "(e.g. \"from all of us at Elixpo\"). Pick a cosy, celebratory activity.",
@@ -266,7 +289,7 @@ def director_prompt(news: str | dict, theme: art.Theme, style: dict) -> tuple[st
     menu = "\n".join(f"- {name}: {a['setting']} (good for: {', '.join(a['good_for'])})"
                      for name, a in allowed.items())
     lettering = style["lettering"]
-    greeting = news["kind"] == "greeting"
+    greeting = news["kind"] in {"greeting", "season"}
     system = "\n".join([
         "You are the art director for Elixpo's storybook-style social posts starring Lumi, a cute panda.",
         "Pick ONE activity from the list that best fits the post, and write the moment.",
@@ -306,7 +329,7 @@ def _occasion_pattern(theme: art.Theme) -> re.Pattern | None:
 def check_direction(direction: dict, theme: art.Theme, style: dict, kind: str = "pr") -> list[str]:
     """Deterministic checks on the director's answer; an empty list means it can be used."""
     problems = []
-    occasion = None if kind == "greeting" else _occasion_pattern(theme)
+    occasion = None if kind in {"greeting", "season"} else _occasion_pattern(theme)
     if occasion and any(occasion.search(str(direction.get(k) or "")) for k in ("title", "subtitle")):
         problems.append(f"title/subtitle names the occasion ({theme.name}); write about the news instead")
     if direction.get("activity") not in art.activities_for(theme, style):
@@ -367,7 +390,7 @@ def salvage(direction: dict, theme: art.Theme, style: dict, kind: str = "pr") ->
     if re.search(r"[\"“”]|\bpandas\b|\bsign\b|\bwritten\b|\bwords?\b", scene, re.I):
         scene = ""
     fixed["scene"] = " ".join(scene.split()[: style["scene"]["max_words"]])
-    occasion = None if kind == "greeting" else _occasion_pattern(theme)
+    occasion = None if kind in {"greeting", "season"} else _occasion_pattern(theme)
     for key in ("title", "subtitle"):
         value = str(fixed.get(key) or "")
         if occasion:
@@ -482,6 +505,9 @@ def cmd_auto(args) -> None:
         post += ["--hot", str(decision.hot), "--since", str(decision.since)]
     elif decision.kind == "announcement":
         post += [f"--{decision.ref_kind}", decision.ref]
+    elif decision.kind == "evergreen":
+        post += {"issues": ["--issues", "3"], "spotlight": ["--spotlight", decision.ref],
+                 "season": ["--season"]}[decision.ref_kind]
     else:
         for url in decision.sources:
             post += ["--source", url]
@@ -676,6 +702,11 @@ CAPTION_GUIDE = {
                "contributor of the highlights by handle, link github.com/elixpo. Only the totals given.",
     "release": "A release announcement: what is new for users, in two or three short lines from the release "
                "notes; how to get it if the notes say; thank contributors named in the notes; link the release.",
+    "issues": "Invite newcomers to contribute: list the starter issues briefly, say mentors and maintainers "
+              "help, link github.com/elixpo or the first issue. Warm, never pushy.",
+    "spotlight": "Introduce the project from its README: what it is, who it's for, how to try it or contribute. "
+                 "Link the repository. Only facts from the text.",
+    "season": "Two short warm sentences from the Elixpo team for the season. No news, no link needed.",
     "greeting": "A greeting from the Elixpo team for the occasion: two or three warm sentences, no product "
                 "news, no link needed (for a birthday, link the person's page).",
     "ecosystem": "News from a project Elixpo builds on: say what happened, credit the source by name, link it. "
@@ -850,6 +881,9 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--since", type=int, default=7, help="days back for --hot and --ecosystem (default 7)")
         p.add_argument("--org", default="elixpo")
         p.add_argument("--release", help="owner/repo@tag: a release of an Elixpo project")
+        p.add_argument("--issues", type=int, help="evergreen: a call to contribute with N good first issues")
+        p.add_argument("--spotlight", help="evergreen: owner/repo of a watched project to introduce")
+        p.add_argument("--season", action="store_true", help="evergreen: a season mood post from Lumi")
         p.add_argument("--greeting", action="store_true",
                        help="a greeting for the active festival, birthday or Elixpo event")
         p.add_argument("--ecosystem", type=int, help="top N recent items from config/news_sources.yaml feeds")

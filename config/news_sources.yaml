@@ -68,3 +68,8 @@ schedule:
   judge_max_items: 10
   ecosystem_min_score: 7     # out of 10
   announcement_min_score: 7  # judge score out of 10 for a single-project announcement
+  # Quiet days are fine, silence isn't: after this many days without a post, the bar drops to
+  # relaxed_min_score, then a small roundup, then an evergreen post (good first issues, a
+  # project spotlight, or a season mood post from Lumi), so the accounts never go dark.
+  max_quiet_days: 3
+  relaxed_min_score: 5

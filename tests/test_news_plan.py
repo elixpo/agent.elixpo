@@ -7,7 +7,8 @@ from agents.news import style as art
 
 CFG = {"announce_labels": ["announce"], "skip_labels": ["no-announce"], "size_check_from": 5, "min_score": 7}
 SCHEDULE = {"roundup_weekday": "friday", "roundup_days": 7, "roundup_highlights": 4, "roundup_min_merged": 5,
-            "ecosystem_days": 4, "judge_max_items": 10, "ecosystem_min_score": 7, "announcement_min_score": 7}
+            "ecosystem_days": 4, "judge_max_items": 10, "ecosystem_min_score": 7, "announcement_min_score": 7,
+            "max_quiet_days": 3, "relaxed_min_score": 5}
 
 
 def test_only_minor_and_major_releases_are_news():
@@ -60,8 +61,14 @@ ECO = {"name": "Python Insider", "title": "Python 3.16.0", "summary": "stable", 
        "url": "https://python.org/x"}
 
 
+def _recent_post(posts_dir, day="2027-02-08"):
+    (posts_dir / f"{day}-x").mkdir()
+    (posts_dir / f"{day}-x/post.json").write_text("{}")
+
+
 def test_decision_order(monkeypatch, tmp_path):
     friday, tuesday = date(2027, 2, 12), date(2027, 2, 9)
+    _recent_post(tmp_path, "2027-02-11")
     _stub(monkeypatch, [CANDIDATE], merged=20, eco=[ECO])
     assert plan.decide(date(2026, 12, 25), _chat(0, 9), schedule=SCHEDULE, posts_dir=tmp_path).kind == "greeting"
     first = plan.decide(friday, _chat(0, 9), schedule=SCHEDULE, posts_dir=tmp_path)
@@ -85,3 +92,29 @@ def test_posted_links_are_never_picked_again(tmp_path):
     (tmp_path / "2026-12-20-python/post.json").write_text(json.dumps(
         {"sources": ["https://python.org/x"], "prs": ["elixpo/a#1"]}))
     assert plan.posted(tmp_path) == {"https://python.org/x", "elixpo/a#1"}
+
+
+def test_overdue_lowers_the_bar_instead_of_going_silent(monkeypatch, tmp_path):
+    tuesday = date(2027, 2, 9)
+    _recent_post(tmp_path, "2027-02-08")
+    _stub(monkeypatch, eco=[ECO])
+    assert plan.decide(tuesday, _chat(None, 5), schedule=SCHEDULE, posts_dir=tmp_path).kind == "quiet"
+    late = date(2027, 2, 11)  # 3 quiet days
+    relaxed = plan.decide(late, _chat(None, 5), schedule=SCHEDULE, posts_dir=tmp_path)
+    assert relaxed.kind == "ecosystem" and "relaxed" in relaxed.reason
+    _stub(monkeypatch, merged=2)
+    assert plan.decide(late, _chat(None, 2), schedule=SCHEDULE, posts_dir=tmp_path).kind == "roundup"
+    _stub(monkeypatch)
+    monkeypatch.setattr(plan.evergreen, "good_first_issues", lambda repos: [{"url": "https://github.com/i/1"}])
+    monkeypatch.setattr(plan.watch, "config", lambda: {"days": 3, "repos": [{"repo": "elixpo/crumb.elixpo",
+                                                                           "gsoc": True}]})
+    kinds = {plan.decide(date(2027, 2, 11 + n), None, schedule=SCHEDULE, posts_dir=tmp_path).ref_kind
+             for n in range(3)}
+    assert kinds == {"issues", "spotlight", "season"}  # rotates day by day
+
+
+def test_last_post(tmp_path):
+    assert plan.last_post(tmp_path) is None
+    _recent_post(tmp_path, "2027-02-08")
+    _recent_post(tmp_path, "2027-02-10")
+    assert plan.last_post(tmp_path) == date(2027, 2, 10)
