@@ -6,6 +6,7 @@
                                          [--project <id>] [--scene "..."]
     python -m agents.news.trial image    --model <image model> [prompt options] [--director <text model> --pr ...]
     python -m agents.news.trial compare  --models a,b,c [prompt options] [--director <text model> --pr ...]
+    python -m agents.news.trial compare-text --task caption|direct --models a,b (--pr ... | --news ...)
     python -m agents.news.trial caption  --model <text model> --pr owner/repo#N [--theme ...]
 
 `direct` asks a text model to choose one activity from config/art_style.yaml that fits the
@@ -483,6 +484,46 @@ def cmd_caption(args) -> None:
     print("lint: " + ("clean" if not problems else "; ".join(problems)))
 
 
+def cmd_compare_text(args) -> None:
+    """Same news on several text models: captions (with lint) or director picks (with checks)."""
+    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    for model in models:
+        _check_free("text", model, args.allow_paid)
+    style = art.load_style()
+    theme = _theme(args)
+    news, pr = _news(args)
+    if args.task == "caption" and pr is None:
+        sys.exit("caption comparison needs --pr")
+    out = _run_dir(f"compare-{args.task}", f"{len(models)}-models")
+    rows = []
+    for model in models:
+        started = time.monotonic()
+        if args.task == "caption":
+            system, user = caption_prompt(pr, theme, style)
+            text, info = _chat(model, system, user, args.timeout)
+            row = {"model": model, "output": text, "problems": lint_caption(text, style), **info}
+        else:
+            direction = direct(model, news, theme, style, args.timeout)
+            attempts = direction.get("attempts", [])
+            final = {k: direction.get(k) for k in ("activity", "project", "scene", "title", "subtitle")}
+            row = {"model": model, "output": json.dumps(final, indent=2, ensure_ascii=False),
+                   "problems": attempts[-1]["problems"] if attempts else [], "attempts": len(attempts),
+                   "usage": [a.get("usage") for a in attempts]}
+        row["seconds"] = round(time.monotonic() - started, 1)
+        rows.append(row)
+        verdict = "clean" if not row["problems"] else "; ".join(row["problems"])
+        print(f"\n===== {model} ({row['seconds']}s, {verdict})\n{row['output']}")
+    (out / "meta.json").write_text(json.dumps({"task": args.task, "theme": theme.id, "news": news,
+                                               "results": rows}, indent=2, ensure_ascii=False) + "\n")
+    lines = [f"# {args.task} comparison: {theme.id}", ""]
+    for row in rows:
+        verdict = "clean" if not row["problems"] else "; ".join(row["problems"])
+        lines += [f"## {row['model']}", f"{row['seconds']}s · {verdict} · usage {row.get('usage')}", "",
+                  "```", row["output"], "```", ""]
+    (out / "report.md").write_text("\n".join(lines))
+    print(f"\nreport: {out / 'report.md'}")
+
+
 def main(argv: list[str] | None = None) -> None:
     style = art.load_style()
     parser = argparse.ArgumentParser(prog="python -m agents.news.trial", description=__doc__,
@@ -545,6 +586,14 @@ def main(argv: list[str] | None = None) -> None:
     caption.add_argument("--pr", required=True, help="owner/repo#number")
     caption.add_argument("--timeout", type=float, default=120)
     caption.set_defaults(func=cmd_caption)
+
+    compare_text = sub.add_parser("compare-text", help="same news on several text models: captions or scenes")
+    theme_args(compare_text)
+    news_args(compare_text)
+    compare_text.add_argument("--task", choices=["caption", "direct"], required=True)
+    compare_text.add_argument("--models", required=True, help="comma-separated text models")
+    compare_text.add_argument("--timeout", type=float, default=120)
+    compare_text.set_defaults(func=cmd_compare_text)
 
     args = parser.parse_args(argv)
     args.func(args)
