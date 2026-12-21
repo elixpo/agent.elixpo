@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import structlog
-from lib.elixpoo_policy import CODING_REFUSAL_TEXT, is_coding_request_text
+from lib.elixpoo_policy import CODING_REFUSAL_TEXT, is_coding_request_text, is_org_member_association
 
 from agents.discussions.core import (
     UnsafeDraft,
@@ -313,6 +313,10 @@ async def _handle_response(discussions, router, event: dict, bot_username: str, 
     if not discussion or not contains_mention(body) or _authored_by_bot(author, bot_username):
         log.info("discussions.response_skipped", reason="no eligible @elixpoo mention")
         return None
+    if not is_org_member_association(source.get("author_association")):
+        # Only Elixpo organisation members can direct elixpoo; no model call for anyone else.
+        log.info("discussions.response_skipped", reason="not an organisation member", author=author)
+        return None
 
     source_id = source.get("node_id") or source.get("id")
     if memory is not None and memory.handled(source_id):
@@ -387,6 +391,7 @@ async def _poll_mentions(discussions, router, bot_username: str, memory=None) ->
             "body": raw_discussion.get("body", ""),
             "html_url": raw_discussion.get("url", ""),
             "user": _webhook_actor(raw_discussion),
+            "author_association": raw_discussion.get("authorAssociation", ""),
         }
         try:
             comment_cursor = memory.comment_cursors.get(raw_discussion["id"])
@@ -412,6 +417,7 @@ async def _poll_mentions(discussions, router, bot_username: str, memory=None) ->
                         "reply_to_node_id": reply_to_node_id,
                         "body": raw_source.get("body", ""),
                         "user": _webhook_actor(raw_source),
+                        "author_association": raw_source.get("authorAssociation", ""),
                     }
                 result = await _handle_response(
                     discussions,
