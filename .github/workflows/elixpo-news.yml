@@ -1,0 +1,104 @@
+name: Elixpo News
+
+on:
+  schedule:
+    - cron: "23 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      draft_artifact_id:
+        description: Reviewed draft artifact ID. Leave blank to generate a draft.
+        required: false
+        type: string
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  draft:
+    if: github.repository == 'elixpo/agent.elixpo' && github.ref == 'refs/heads/main' && inputs.draft_artifact_id == ''
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e .
+      - name: Prepare a reviewable news edition
+        id: draft
+        env:
+          ELIXPO_POLLINATIONS_API_KEY: ${{ secrets.ELIXPO_POLLINATIONS_API_KEY }}
+        run: |
+          python -m agents.news draft "$RUNNER_TEMP/elixpo-news"
+          if [[ -s "$RUNNER_TEMP/elixpo-news/edition.json" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: artifact
+        if: steps.draft.outputs.ready == 'true'
+        with:
+          name: elixpo-news
+          path: ${{ runner.temp }}/elixpo-news/edition.*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Show the review details
+        if: steps.artifact.outcome == 'success'
+        env:
+          DRAFT_ID: ${{ steps.artifact.outputs.artifact-id }}
+          DRAFT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: printf 'Review [edition.md in the draft artifact](%s), then dispatch Elixpo News with artifact ID `%s`.\n' "$DRAFT_URL" "$DRAFT_ID" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: >-
+      github.repository == 'elixpo/agent.elixpo' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.draft_artifact_id != ''
+    concurrency:
+      group: elixpo-news-publish
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the approved artifact came from a successful main draft run
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ inputs.draft_artifact_id }}
+        run: |
+          [[ "$DRAFT_ID" =~ ^[1-9][0-9]*$ ]]
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$DRAFT_ID" |
+            jq -er 'select(.name == "elixpo-news" and .expired == false) | .workflow_run.id // empty')
+          [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            (.path | split("@")[0]) == ".github/workflows/elixpo-news.yml" and
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .conclusion == "success" and (.event == "schedule" or .event == "workflow_dispatch")'
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ inputs.draft_artifact_id }}
+          path: ${{ runner.temp }}/elixpo-news
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.verify.outputs.run-id }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b09 # v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e .
+      - name: Publish the reviewed edition to Discussions
+        env:
+          GITHUB_TOKEN: ${{ secrets.ELIXPOO_GITHUB_DISCUSSIONS_TOKEN }}
+        run: python -m agents.news publish "$RUNNER_TEMP/elixpo-news"

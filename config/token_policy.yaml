@@ -10,12 +10,14 @@ restricted_secrets:
     - discussions.yml
     - doctor.yml
     - elixpo-ci.yml
+    - elixpo-news.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
     - elixpoo-triage.yml
     - repository-standard-audit.yml
   ELIXPOO_GITHUB_DISCUSSIONS_TOKEN:
     - discussions.yml
+    - elixpo-news.yml
   ELIXPOO_GITHUB_PROJECT_TOKEN:
     - elixpoo-mentions.yml
     - elixpoo-triage.yml
