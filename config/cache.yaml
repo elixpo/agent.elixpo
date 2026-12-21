@@ -13,6 +13,5 @@ namespaces:
   # normalized messages, tool schemas, effort and max_tokens, so any change to
   # the evidence is a different key.
   model.triage:           { ttl_seconds: 604800 }   # 7 days
-  model.summarize:        { ttl_seconds: 2592000 }  # 30 days
   model.discussions:      { ttl_seconds: 86400 }    # 1 day
   model.safety:           { ttl_seconds: 86400 }    # 1 day; the key includes the exact text checked

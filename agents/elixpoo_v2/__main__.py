@@ -7,11 +7,13 @@ import asyncio
 import base64
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 import structlog
 import yaml
+from lib.elixpoo_policy import guest_reply_text
 
 from agents.elixpoo_v2.core import (
     MetadataAction,
@@ -19,18 +21,21 @@ from agents.elixpoo_v2.core import (
     coding_refusal,
     contains_exact_mention,
     event_key,
+    has_any_marker,
     has_marker,
+    is_bot_author,
     is_coding_request,
+    is_org_member,
     is_own_post,
-    permission_tier,
     public_body,
+    restrict_people,
     restrict_to_allowlists,
     review_marker,
     route_comment,
     validate_allowlists,
 )
 from agents.elixpoo_v2.memory import MergeRecord, remember_merge
-from agents.elixpoo_v2.model import classify, plan_response, review_pull, safety_check, summarize_merge
+from agents.elixpoo_v2.model import classify, plan_response, review_pull, safety_check
 from agents.elixpoo_v2.project import ProjectRecords
 
 log = structlog.get_logger()
@@ -92,6 +97,10 @@ async def triage_one(api, router, event: dict, config: dict, project=None) -> di
     subject = event.get("pull_request") or event.get("issue") or {}
     number = int(subject["number"])
     kind = "pull-request" if event.get("pull_request") else "issue"
+    if is_bot_author(subject.get("user")):
+        # Rollout, Dependabot and elixpoo's own items need no classification;
+        # skipping them here saves a model call per bot pull request.
+        return {"status": "skipped", "reason": "bot-authored item", "number": number}
     allowed_labels, fields = _allowlists(config)
     result = await classify(
         router,
@@ -124,10 +133,14 @@ async def triage_one(api, router, event: dict, config: dict, project=None) -> di
             values={"kind": kind, **result.project_fields},
         )
     commented = False
-    if result.needs_human and result.human_message:
+    # Triage is silent by default: labels and Project fields only. It comments
+    # once per issue, ever, and only to ask a human for missing information.
+    # Pull requests get the review instead, and bot-authored items never get one.
+    may_comment = kind == "issue" and not is_bot_author(subject.get("user"))
+    if may_comment and result.needs_human and result.human_message:
         comments = await api.get_issue_comments(owner, repo, number)
-        key = event_key(repository, "triage", number, str(subject.get("updated_at") or ""))
-        if not has_marker(comments, "triage", key):
+        key = event_key(repository, "triage", number, "")
+        if not has_any_marker(comments, "triage"):
             body = public_body(result.human_message, "triage", key)
             await safety_check(router, body)
             await api.create_issue_comment(owner, repo, number, body)
@@ -143,24 +156,32 @@ async def triage_one(api, router, event: dict, config: dict, project=None) -> di
     }
 
 
-async def _permission(api, owner: str, repo: str, actor: str) -> str:
-    try:
-        result = await api._request("GET", f"/repos/{owner}/{repo}/collaborators/{actor}/permission")
-        return str(result.get("permission") or "none")
-    except Exception as exc:
-        if getattr(getattr(exc, "response", None), "status_code", None) == 404:
-            return "none"
-        raise
+async def _is_member(api, org: str, login: str, association: str | None) -> bool:
+    """True for members of the organisation that owns the repository.
 
-
-async def _is_assignable(api, owner: str, repo: str, actor: str) -> bool:
-    try:
-        await api._request("GET", f"/repos/{owner}/{repo}/assignees/{actor}")
+    author_association (OWNER or MEMBER) settles it without an API call. The
+    membership API is the fallback; it needs the org "Members: read" permission on
+    the token, and any failure counts as "not a member".
+    """
+    if not login:
+        return False
+    if is_org_member(association):
         return True
-    except Exception as exc:
-        if getattr(getattr(exc, "response", None), "status_code", None) == 404:
-            return False
-        raise
+    try:
+        await api._request("GET", f"/orgs/{org}/members/{login}")
+        return True
+    except Exception:
+        return False
+
+
+def _actor_association(event: dict, subject: dict, actor: str) -> str:
+    source = event.get("comment") or event.get("review")
+    if source:
+        return str(source.get("author_association") or "")
+    author = str((subject.get("user") or {}).get("login") or "")
+    # A mention in an issue or PR body belongs to its author; an edit by someone
+    # else is checked through the membership API instead.
+    return str(subject.get("author_association") or "") if author.casefold() == actor.casefold() else ""
 
 
 def _mention_subject(event: dict) -> tuple[str, dict, str, int]:
@@ -178,6 +199,30 @@ def _mention_subject(event: dict) -> tuple[str, dict, str, int]:
     return "issue", issue, f"{issue.get('title', '')}\n\n{issue.get('body', '')}", int(issue["number"])
 
 
+_APPLIED_WORDS = {
+    "title": "updated the title",
+    "body": "rewrote the description",
+    "labels": "updated the labels",
+    "assignees": "set the assignees",
+    "project": "updated the Project fields",
+}
+
+
+def _mention_reply(action: MetadataAction, applied: list[str]) -> str:
+    """The posted reply. For changes it is built from what was actually applied,
+    so it never claims a change the model described but did not make."""
+    if action.preview_only or not applied:
+        if action.kind not in {"answer", "summarize", "refuse"} and not applied:
+            return "I couldn't work out a specific change from that request. Say which title, description, " \
+                "labels, assignees or reviewers you want."
+        return action.response
+    done = [_APPLIED_WORDS[name] for name in applied if name in _APPLIED_WORDS]
+    if "reviewers" in applied:
+        done.append("requested a review from " + ", ".join(f"@{name}" for name in action.reviewers))
+    text = done[0] if len(done) == 1 else ", ".join(done[:-1]) + " and " + done[-1]
+    return text[0].upper() + text[1:] + "."
+
+
 async def mention_one(api, router, event: dict, config: dict, project=None) -> dict:
     repository = _repository(event)
     owner, repo = repository.split("/", 1)
@@ -188,6 +233,18 @@ async def mention_one(api, router, event: dict, config: dict, project=None) -> d
         return {"status": "ignored", "reason": "own post"}
     if not contains_exact_mention(request):
         return {"status": "ignored", "reason": "no exact @elixpoo mention"}
+    actor = str((event.get("sender") or {}).get("login") or os.getenv("GITHUB_ACTOR", ""))
+    # Only Elixpo organisation members can direct elixpoo. Anyone else gets one
+    # fixed, polite pointer per thread, with no model call.
+    if not await _is_member(api, owner, actor, _actor_association(event, subject, actor)):
+        comments_read = await api.get_issue_comments(owner, repo, number)
+        guest_key = event_key(repository, "mention-guest", number, actor.casefold())
+        if has_marker(comments_read, "mention-guest", guest_key):
+            return {"status": "ignored", "reason": "not an organisation member; already pointed", "actor": actor}
+        posted = await api.create_issue_comment(
+            owner, repo, number, public_body(guest_reply_text(actor), "mention-guest", guest_key)
+        )
+        return {"status": "guest", "actor": actor, "url": (posted or {}).get("html_url", "")}
     comments = await api.get_issue_comments(owner, repo, number)
     delivery = str(
         os.getenv("GITHUB_DELIVERY", "")
@@ -198,8 +255,8 @@ async def mention_one(api, router, event: dict, config: dict, project=None) -> d
     key = event_key(repository, "mention", number, delivery)
     if has_marker(comments, "mention", key):
         return {"status": "duplicate", "key": key}
-    actor = str((event.get("sender") or {}).get("login") or os.getenv("GITHUB_ACTOR", ""))
     author = str((subject.get("user") or {}).get("login") or "")
+    maintainers = {str(name) for name in config.get("maintainers") or []}
     if is_coding_request(request):
         action = coding_refusal()
     else:
@@ -210,6 +267,7 @@ async def mention_one(api, router, event: dict, config: dict, project=None) -> d
                 "scope": scope,
                 "actor": actor,
                 "author": author,
+                "maintainers": sorted(maintainers),
                 "request": request,
                 "subject": {"title": subject.get("title"), "body": subject.get("body"), "state": subject.get("state")},
                 "recent_comments": [
@@ -218,52 +276,55 @@ async def mention_one(api, router, event: dict, config: dict, project=None) -> d
                 ],
             },
         )
+    if action.kind == "review":
+        if scope != "pull_request":
+            action = action.model_copy(
+                update={"kind": "answer", "response": "I can review pull requests; this is an issue."}
+            )
+        else:
+            pull = await api.get_pull(owner, repo, number)
+            return await review_one(api, router, {**event, "pull_request": pull}, key=key)
     allowed_labels, fields = _allowlists(config)
     action, dropped = restrict_to_allowlists(action, labels=allowed_labels, fields=fields)
     if dropped:
         log.warning("elixpoo_v2.dropped_outside_allowlist", mode="mention", dropped=dropped)
     validate_allowlists(action, labels=allowed_labels, fields=fields)
-    if action.kind == "review" and scope == "pull_request":
-        pull = await api.get_pull(owner, repo, number)
-        return await review_one(api, router, {**event, "repository": event.get("repository"), "pull_request": pull})
-    permission = permission_tier(await _permission(api, owner, repo, actor))
-    assignable = (
-        {actor}
-        if action.assignees and actor in action.assignees and await _is_assignable(api, owner, repo, actor)
-        else set()
-    )
-    action = authorize_action(action, permission=permission, actor=actor, author=author, assignable=assignable)
-    if action.kind == "project_field" and project is None:
-        action = action.model_copy(update={"preview_only": True})
+    action = restrict_people(action, maintainers=maintainers, author=author)
+    action = authorize_action(action, member=True)
+    applied: list[str] = []
     if not action.preview_only:
-        if action.kind == "rewrite_title":
+        if action.title and action.title.strip() != str(subject.get("title") or "").strip():
             await api.update_issue(owner, repo, number, title=action.title)
-        elif action.kind == "rewrite_body":
+            applied.append("title")
+        if action.body and action.body.strip() != str(subject.get("body") or "").strip():
             await api.update_issue(owner, repo, number, body=action.body)
-        elif action.kind == "labels":
+            applied.append("body")
+        if action.add_labels or action.remove_labels:
             current = {str(item.get("name") or "") for item in subject.get("labels") or []}
             wanted = (current | set(action.add_labels)) - set(action.remove_labels)
             await _ensure_and_apply_labels(api, owner, repo, number, {**subject, "labels": []}, wanted, config)
-        elif action.kind == "assignment":
+            applied.append("labels")
+        if action.assignees:
             await api.update_issue(owner, repo, number, assignees=list(action.assignees))
-        elif action.kind == "project_field":
+            applied.append("assignees")
+        if action.reviewers and scope == "pull_request":
+            await api.request_reviewers(owner, repo, number, list(action.reviewers))
+            applied.append("reviewers")
+        if action.project_fields and project is not None:
             await project.upsert(
                 content_id=str(subject.get("node_id") or ""),
                 repository=repository,
                 values=action.project_fields,
             )
-    prefix = (
-        "Preview only: "
-        if action.preview_only and action.kind not in {"answer", "summarize", "review", "refuse"}
-        else ""
-    )
-    body = public_body(prefix + action.response, "mention", key)
+            applied.append("project")
+    response = _mention_reply(action, applied)
+    body = public_body(response, "mention", key)
     await safety_check(router, body)
     posted = await api.create_issue_comment(owner, repo, number, body)
     return {
         "status": "complete",
         "action": action.kind,
-        "preview_only": action.preview_only,
+        "applied": applied,
         "url": posted.get("html_url", ""),
     }
 
@@ -282,14 +343,15 @@ async def _repo_guidance(api, owner: str, repo: str, ref: str) -> dict[str, str]
     return guidance
 
 
-async def review_one(api, router, event: dict) -> dict:
+async def review_one(api, router, event: dict, *, key: str) -> dict:
+    """A detailed review, run only when an organisation member asks @elixpoo for one."""
     repository = _repository(event)
     owner, repo = repository.split("/", 1)
     pull = event.get("pull_request") or {}
     number = int(pull["number"])
     head_sha = str((pull.get("head") or {}).get("sha") or "")
     reviews = await api.get_pull_reviews(owner, repo, number)
-    if any(review_marker(head_sha) in str(item.get("body") or "") for item in reviews):
+    if has_marker(reviews, "mention", key):
         return {"status": "duplicate", "head_sha": head_sha}
     files = await api.get_pull_files(owner, repo, number)
     diff = await api.get_pull_diff(owner, repo, number)
@@ -352,9 +414,9 @@ async def review_one(api, router, event: dict) -> dict:
                 ]
             )
     if not result.findings:
-        lines.append("\nNo actionable findings were identified from the supplied diff and repository evidence.")
+        lines.append("\nNo blocking problems or suggestions found in the changed lines.")
     body = "\n".join(lines) + f"\n\n{review_marker(head_sha)}"
-    body = public_body(body, "review-disclosure", head_sha)
+    body = public_body(body, "mention", key)
     await safety_check(router, body)
     posted = await api.create_pull_review(owner, repo, number, body, "COMMENT")
     return {
@@ -363,6 +425,19 @@ async def review_one(api, router, event: dict) -> dict:
         "findings": len(result.findings),
         "url": posted.get("html_url", ""),
     }
+
+
+def merge_summary(pull: dict) -> str:
+    """Deterministic merge summary: the title plus the first paragraph of the body.
+
+    Merge memory runs on every merged pull request, so it does not spend a model call.
+    """
+    title = " ".join(str(pull.get("title") or "").split())
+    body = re.sub(r"<!--.*?-->", "", str(pull.get("body") or ""), flags=re.S)
+    first = next((part for part in re.split(r"\n\s*\n", body) if part.strip()), "")
+    first = " ".join(first.split())
+    text = f"{title}. {first}" if first else title
+    return text[:600]
 
 
 async def merge_memory_one(api, gist_api, router, event: dict, gist_id: str) -> dict:
@@ -379,15 +454,7 @@ async def merge_memory_one(api, gist_api, router, event: dict, gist_id: str) -> 
     changed_areas = tuple(
         sorted({str(item.get("filename") or "").split("/", 1)[0] for item in files if item.get("filename")})
     )
-    summary = await summarize_merge(
-        router,
-        {
-            "title": pull.get("title"),
-            "body": pull.get("body"),
-            "labels": labels,
-            "files": [item.get("filename") for item in files],
-        },
-    )
+    summary = merge_summary(pull)
     text = f"{pull.get('title', '')}\n{pull.get('body', '')}\n{' '.join(labels)}".casefold()
     record = MergeRecord(
         idempotency_key=f"{repository}#{number}:{pull.get('merge_commit_sha')}",
@@ -428,10 +495,17 @@ async def _run(mode: str) -> int:
     from lib.github.api import GitHubAPI
     from rtk import Budget, Router
 
+    if mode == "review":
+        # Reviews run only when an organisation member asks @elixpoo (mention mode).
+        # Old per-repository review callers still start this mode; it does nothing.
+        print(json.dumps({"status": "skipped", "reason": "reviews run on request through @elixpoo"}))
+        return 0
     event = _event()
     config = _config(settings.root)
     token = settings.github.token
-    if not token or not settings.pollinations.api_key:
+    # Merge memory is fully deterministic, so it needs no Pollinations key.
+    needs_model = mode != "merge-memory"
+    if not token or (needs_model and not settings.pollinations.api_key):
         if _from_fork(event):
             # GitHub gives runs started by a fork pull request no secrets, so
             # there is nothing Elixpoo can do here; skip instead of failing.
@@ -459,8 +533,6 @@ async def _run(mode: str) -> int:
             result = await triage_one(api, router, event, config, project)
         elif mode == "mention":
             result = await mention_one(api, router, event, config, project)
-        elif mode == "review":
-            result = await review_one(api, router, event)
         else:
             if not settings.followups.gist_id:
                 raise ValueError("ELIXPOO_FOLLOWUP_GIST_ID is required")
