@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 from agents.news import style as art
-from agents.news.trial import caption_prompt, check_direction, estimate_cost, lint_caption, price_label
+from agents.news.trial import caption_prompt, check_direction, estimate_cost, lint_caption, price_label, salvage
 
 
 @pytest.mark.parametrize(
@@ -104,7 +104,7 @@ def test_check_direction():
             "title": "A doctor for Elixpoo", "subtitle": "Runs that loop now stop early"}
     assert check_direction(good, winter, style) == []
     bad = {**good, "activity": "barbecue", "project": "nope", "scene": 'Lumi holds a sign saying "hi"',
-           "title": "x" * 40}
+           "title": "x" * 41}
     problems = check_direction(bad, winter, style)
     assert len(problems) == 4
 
@@ -151,3 +151,37 @@ def test_overlay_mode_keeps_the_no_text_rule():
     style["lettering"]["mode"] = "overlay"
     prompt = art.image_prompt(art.theme_by_id("winter"), title="Hello", style=style)
     assert "Hello" not in prompt and "only lettering" in prompt
+
+
+def test_salvage_keeps_a_nearly_right_answer():
+    style = art.load_style()
+    winter = art.theme_by_id("christmas")
+    answer = {"activity": "barbecue", "project": "lixsketch",
+              "scene": " ".join(["cookie"] * 40), "title": "Merry Christmas PR Roundup with extra words here",
+              "subtitle": "Four merged PRs add a new Doctor squad, a shared cache, and many accessibility improvements "
+                          "for everyone",
+              "notes": ["4 PRs merged", "thanks @AKSHAYUJJWAL286 and @FaiziNerd"]}
+    fixed = salvage(answer, winter, style)
+    assert fixed["activity"] == art.DEFAULT_ACTIVITY  # barbecue isn't allowed in winter
+    assert fixed["project"] == "lixsketch"
+    assert len(fixed["scene"].split()) == style["scene"]["max_words"]
+    assert len(fixed["title"]) <= 40 and not fixed["title"].endswith(" ")
+    assert len(fixed["subtitle"]) <= 80 and fixed["subtitle"].split()[-1] not in {"and", "a", "for"}
+    assert fixed["notes"] == ["4 PRs merged"]
+    assert check_direction(fixed, winter, style) == []
+
+
+def test_occasion_stays_out_of_the_text():
+    style = art.load_style()
+    christmas = art.theme_by_id("christmas")
+    answer = {"activity": "storyteller", "project": None, "scene": "Lumi reads a storybook by the tree",
+              "title": "Merry Christmas: updates bundled!", "subtitle": "Four PRs merged this Christmas week",
+              "notes": []}
+    assert any("occasion" in p for p in check_direction(answer, christmas, style))
+    fixed = salvage(answer, christmas, style)
+    assert fixed["title"] == "Updates bundled"
+    assert "Christmas" not in fixed["subtitle"]
+    assert check_direction(fixed, christmas, style) == []
+    birthday = art.theme_for(date(2027, 1, 5))
+    greeting = {**answer, "title": "Happy birthday, Vivek"}
+    assert not any("occasion" in p for p in check_direction(greeting, birthday, style))

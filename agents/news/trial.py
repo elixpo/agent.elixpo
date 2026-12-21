@@ -50,6 +50,7 @@ RAW = "https://raw.githubusercontent.com/elixpo/agent.elixpo/feat/news-calendar-
 BANNED = ["revolutionary", "game-changing", "game changing", "excited to announce", "unlock",
           "leverage", "seamless", "accepted into gsoc", "selected for gsoc"]
 # Response headers worth keeping: Pollinations reports usage and cost in some of these.
+DIRECTOR_ATTEMPTS = 3  # small models overshoot lengths; retries cost a fraction of a cent
 COST_HEADER = re.compile(r"usage|cost|pollen|token|price|billing|balance", re.I)
 
 
@@ -201,7 +202,9 @@ def director_prompt(news: str, theme: art.Theme, style: dict) -> tuple[str, str]
         "in that activity because of this news. Lumi is the only panda. No text, signs, letters, "
         "logos, screens with writing, or real people.",
         f"- project: one of {', '.join(style['projects'])}, or null if none fits.",
-        f"- title: at most {lettering['title_max_chars']} characters, warm and plain, the headline.",
+        f"- title: at most {lettering['title_max_chars']} characters, warm and plain, the headline ABOUT THE NEWS. "
+        "The occasion only sets the mood of the picture: do not put the festival or season name in the title "
+        "or subtitle unless the news itself is a greeting.",
         f"- subtitle: at most {lettering['subtitle_max_chars']} characters, one concrete line on what changed "
         "or why it helps people, taken from the news. Never describe the picture.",
         f"- notes: 0 to {lettering['notes_max']} tiny facts, each at most {lettering['note_max_chars']} characters, "
@@ -212,7 +215,8 @@ def director_prompt(news: str, theme: art.Theme, style: dict) -> tuple[str, str]
         '"title": "...", "subtitle": "...", "notes": ["..."]}',
         "", "Activities:", menu,
     ])
-    user = f"Occasion: {theme.greeting or theme.name} ({theme.kind}).\nNews:\n{news}"
+    user = (f"Mood of the picture: {theme.name} ({theme.kind}). It shapes the scene only; "
+            f"the title and subtitle must not mention it.\nNews:\n{news}")
     if news.startswith("Roundup of"):
         user += ("\n\nThis post is a roundup of several merged PRs. Pick one scene that holds them together; "
                  "set project to null unless one project clearly dominates. The title names the roundup "
@@ -221,9 +225,21 @@ def director_prompt(news: str, theme: art.Theme, style: dict) -> tuple[str, str]
     return system, user
 
 
+def _occasion_pattern(theme: art.Theme) -> re.Pattern | None:
+    """Words naming the occasion (festival, season, event); posts are about the news, not the date."""
+    if theme.kind == "birthday":
+        return None  # a birthday post is the greeting
+    phrases = {theme.name, theme.greeting, theme.id.replace("-", " ")} - {""}
+    alternatives = "|".join(sorted((re.escape(p) for p in phrases), key=len, reverse=True))
+    return re.compile(rf"\b(?:{alternatives})\b[\s:!,.\-–—]*", re.I)
+
+
 def check_direction(direction: dict, theme: art.Theme, style: dict) -> list[str]:
     """Deterministic checks on the director's answer; an empty list means it can be used."""
     problems = []
+    occasion = _occasion_pattern(theme)
+    if occasion and any(occasion.search(str(direction.get(k) or "")) for k in ("title", "subtitle")):
+        problems.append(f"title/subtitle names the occasion ({theme.name}); write about the news instead")
     if direction.get("activity") not in art.activities_for(theme, style):
         problems.append(f"activity {direction.get('activity')!r} is not allowed for {theme.id}")
     project = direction.get("project")
@@ -235,10 +251,11 @@ def check_direction(direction: dict, theme: art.Theme, style: dict) -> list[str]
     if re.search(r"[\"“”]|\bpandas\b|\bsign\b|\bwritten\b|\bwords?\b", scene, re.I):
         problems.append("scene asks for text or more pandas")
     limits = style["lettering"]
-    if not direction.get("title") or len(direction["title"]) > limits["title_max_chars"]:
-        problems.append(f"title must be 1-{limits['title_max_chars']} chars")
-    if len(direction.get("subtitle") or "") > limits["subtitle_max_chars"]:
-        problems.append(f"subtitle over {limits['subtitle_max_chars']} chars")
+    title, subtitle = str(direction.get("title") or ""), str(direction.get("subtitle") or "")
+    if not title or len(title) > limits["title_max_chars"]:
+        problems.append(f"title is {len(title)} chars, must be 1-{limits['title_max_chars']}")
+    if len(subtitle) > limits["subtitle_max_chars"]:
+        problems.append(f"subtitle is {len(subtitle)} chars, max {limits['subtitle_max_chars']}")
     notes = direction.get("notes") or []
     if not isinstance(notes, list) or len(notes) > limits["notes_max"]:
         problems.append(f"notes must be a list of at most {limits['notes_max']}")
@@ -247,24 +264,70 @@ def check_direction(direction: dict, theme: art.Theme, style: dict) -> list[str]
     return problems
 
 
+def _shorten(text: str, limit: int) -> str:
+    """Cut at a word boundary within `limit`, dropping a dangling joiner word and trailing punctuation."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    words = text[: limit + 1].split()[:-1] if text[limit:limit + 1] != " " else text[:limit].split()
+    while words and words[-1].lower().strip(",;:-") in {"and", "or", "the", "a", "an", "to", "of", "for", "with"}:
+        words.pop()
+    return " ".join(words).rstrip(",;:-–—")
+
+
+def salvage(direction: dict, theme: art.Theme, style: dict) -> dict:
+    """Make a nearly-right answer usable: trim lengths, drop bad notes, default what's invalid."""
+    limits = style["lettering"]
+    fixed = dict(direction)
+    if fixed.get("activity") not in art.activities_for(theme, style):
+        fixed["activity"] = art.DEFAULT_ACTIVITY
+    if fixed.get("project") is not None and fixed.get("project") not in style["projects"]:
+        fixed["project"] = None
+    scene = str(fixed.get("scene") or "")
+    if re.search(r"[\"“”]|\bpandas\b|\bsign\b|\bwritten\b|\bwords?\b", scene, re.I):
+        scene = ""
+    fixed["scene"] = " ".join(scene.split()[: style["scene"]["max_words"]])
+    occasion = _occasion_pattern(theme)
+    for key in ("title", "subtitle"):
+        value = str(fixed.get(key) or "")
+        if occasion:
+            value = occasion.sub("", value).strip(" :!,.-–—")
+            value = value[:1].upper() + value[1:]
+        fixed[key] = value
+    fixed["title"] = _shorten(fixed["title"] or "News from Elixpo", limits["title_max_chars"])
+    fixed["subtitle"] = _shorten(fixed["subtitle"], limits["subtitle_max_chars"])
+    notes = fixed.get("notes") if isinstance(fixed.get("notes"), list) else []
+    fixed["notes"] = [str(n) for n in notes if len(str(n)) <= limits["note_max_chars"]][: limits["notes_max"]]
+    return fixed
+
+
 def direct(model: str, news: str, theme: art.Theme, style: dict, timeout: float = 120) -> dict:
-    """Ask the director model; retry once with its mistakes; fall back to the default activity."""
+    """Ask the director; retry with its exact mistakes; then trim the last answer to fit (salvage)."""
     system, user = director_prompt(news, theme, style)
     meta: dict = {"director": model, "attempts": []}
-    for _ in range(2):
+    last: dict = {}
+    for _ in range(DIRECTOR_ATTEMPTS):
         text, info = _chat(model, system, user, timeout, json_mode=True)
         try:
             direction = json.loads(re.sub(r"^```(?:json)?|```$", "", text.strip()).strip())
         except json.JSONDecodeError:
             direction = {}
+        if not isinstance(direction, dict):
+            direction = {}
+        last = direction or last
         problems = check_direction(direction, theme, style) if direction else ["not JSON"]
         meta["attempts"].append({"raw": text, "problems": problems, **info})
         if not problems:
             return {**direction, **meta}
-        user += f"\n\nYour last answer had problems: {'; '.join(problems)}. Fix them."
-    print("director failed twice; using the default activity", file=sys.stderr)
+        user += (f"\n\nYour last answer: {text}\nProblems: {'; '.join(problems)}. "
+                 "Fix them; count the characters before answering.")
+    if last:
+        fixed = salvage(last, theme, style)
+        print(f"director answer trimmed to fit: {'; '.join(meta['attempts'][-1]['problems'])}", file=sys.stderr)
+        return {**fixed, "salvaged": True, **meta}
+    print("director gave no usable answer; using the default activity", file=sys.stderr)
     return {"activity": art.DEFAULT_ACTIVITY, "project": None, "scene": "", "title": theme.greeting or theme.name,
-            "subtitle": "", **meta}
+            "subtitle": "", "notes": [], **meta}
 
 
 def _direction(args, theme: art.Theme, style: dict) -> dict:
@@ -318,7 +381,7 @@ def cmd_direct(args) -> None:
     direction = direct(args.model, news, theme, style)
     out = _run_dir("direct", args.model)
     (out / "direction.json").write_text(json.dumps(direction, indent=2, ensure_ascii=False) + "\n")
-    print(json.dumps({k: direction.get(k) for k in ("activity", "project", "scene", "title", "subtitle")},
+    print(json.dumps({k: direction.get(k) for k in ("activity", "project", "scene", "title", "subtitle", "notes")},
                      indent=2, ensure_ascii=False))
     prompt = art.image_prompt(theme, project=direction.get("project"), scene=direction.get("scene", ""),
                               activity=direction["activity"], style=style)

@@ -74,8 +74,8 @@ lettering:
   ink: "#3B2A20"
   paper: "#FFF8EB"
   edge: "#8A6446"
-  title_max_chars: 32
-  subtitle_max_chars: 60
+  title_max_chars: 40
+  subtitle_max_chars: 80
   notes_max: 2
   note_max_chars: 28
   # Panda head + red E tile + "Elixpo / Built in the Open.", drawn by scripts/build_lockup.py.
