@@ -85,17 +85,41 @@ def theme_by_id(theme_id: str, calendar: dict[str, Any] | None = None) -> Theme:
     raise ValueError(f"unknown theme {theme_id!r}")
 
 
-def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", style: dict | None = None) -> str:
-    """The full image prompt: base style, then the theme, then the project motif, then the news scene."""
+DEFAULT_ACTIVITY = "cosy-outdoors"
+
+
+def activities_for(theme: Theme, style: dict | None = None) -> dict[str, dict]:
+    """Activities allowed for this theme: no `themes` list means any; otherwise an id or kind must match."""
+    style = style or load_style()
+    return {
+        name: activity for name, activity in style["activities"].items()
+        if not activity.get("themes") or {theme.id, theme.kind} & set(activity["themes"])
+    }
+
+
+def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", activity: str | None = None,
+                 style: dict | None = None) -> str:
+    """The full image prompt: base style, theme, activity, project motif, then the news scene."""
     style = style or load_style()
     base = style["base"]
     art = style["themes"][theme.id]
+    activity = activity or DEFAULT_ACTIVITY
+    allowed = activities_for(theme, style)
+    if activity not in allowed:
+        raise ValueError(f"activity {activity!r} does not fit theme {theme.id!r}; pick one of {sorted(allowed)}")
+    if activity == DEFAULT_ACTIVITY:
+        setting = f"Setting: {art['scene']}."
+        around = f"Around her: {', '.join(art['props'])}."
+    else:
+        act = allowed[activity]
+        setting = f"Setting: {act['setting']}, dressed up for {theme.name} with a few touches of: {art['scene']}."
+        around = f"Around her: {', '.join(act['props'])}, plus one or two of {', '.join(art['props'])}."
     parts = [
         f"{base['medium']}.",
         f"Format: {base['format']}.",
-        f"Setting: {art['scene']}. Palette: {', '.join(art['palette'])}. Background: {base['background']}.",
+        f"{setting} Palette: {', '.join(art['palette'])}. Background: {base['background']}.",
         f"{base['mascot']} Outfit: {art['outfit']}.",
-        f"Around her: {', '.join(art['props'])}. Small friends: {', '.join(art['friends'])}.",
+        f"{around} Small friends: {', '.join(art['friends'])}.",
     ]
     if project:
         motif = style["projects"][project]

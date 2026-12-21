@@ -36,7 +36,8 @@ base:
     eyes, rosy pink cheeks (#FF5D68), small smile, and a small round red badge (#DC3C32) on her
     chest with a clean white letter E, always visible, even over clothing. She stands upright
     in the centre foreground, about one third of the image height, wearing the theme's outfit.
-    Always a panda: never a bear, cat, fox or dog.
+    Always a panda: never a bear, cat, fox or dog. Exactly one panda in the whole picture,
+    and it is Lumi: no second panda, panda toy, panda snowman or panda statue.
   composition: >-
     Lumi centred; a curved parchment ribbon banner across the top third left EMPTY for the
     title; space under the ribbon for one subtitle line; framing elements on the left and
@@ -46,8 +47,8 @@ base:
   avoid: >-
     photorealism, 3D render, anime shading, glossy plastic look, neon, harsh shadows, dark,
     navy or black backgrounds, any letters or words in the image except the E on Lumi's
-    badge, logos, watermarks, real people's faces, extra pandas, weapons, brand names other
-    than Elixpo
+    badge, logos, watermarks, real people's faces, more than one panda, weapons, brand names
+    other than Elixpo, copying any logo, words or URL from the reference image
 
 lettering:
   # overlay: the pipeline draws the ribbon title, the subtitle, the Elixpo logo (bottom left)
@@ -67,7 +68,7 @@ themes:
   winter:
     palette: [cream, snow white, pine green, cranberry red, warm wood brown]
     scene: snowy clearing with snow-capped pine trees, a wooden fence and a bench
-    props: [hanging lanterns, snowflakes, a sled, mugs of hot cocoa, a snow-panda]
+    props: [hanging lanterns, snowflakes, a sled, mugs of hot cocoa, a snowman]
     outfit: red knitted beanie with a pom-pom, red patterned sweater and scarf
     friends: [a squirrel in a tiny scarf, robins]
     mood: staying warm and building together
@@ -219,6 +220,71 @@ projects:
   agent: {color: "#0B623C", motif: "Lumi with a small round helper robot carrying a clipboard"}
   status: {color: "#0B623C", motif: "Lumi checking a row of little green signal lamps"}
   gsoc: {color: "#0B623C", motif: "Lumi tending a row of seedlings"}
+
+# Activities: the storytelling setup for one post, so posts don't all look alike. The
+# director (an LLM, `python -m agents.news.trial direct`) picks one that fits the news and
+# the theme, then writes the moment (`scene` below); it may not invent new ones. The theme
+# still sets palette, outfit, friends and mood; an activity sets where Lumi is, what she is
+# doing and what is around her. `themes` limits an activity to those theme ids or kinds
+# (season, festival, elixpo, birthday); leave it out for "any".
+# Every activity keeps the base composition: one Lumi, empty ribbon on top, clear bottom band.
+activities:
+  cosy-outdoors:
+    setting: the theme's own outdoor scene, Lumi standing in the middle with something warm to hold
+    props: [the theme's props]
+    good_for: [any news, greetings, season posts]
+  barbecue:
+    setting: a sunny back garden with a small round charcoal grill, Lumi in an apron flipping corn cobs and paneer skewers
+    props: [string lights, a picnic table, a lemonade jug, folding chairs]
+    good_for: [releases, milestones, a team celebration]
+    themes: [summer, spring, autumn, independence-day, new-year, birthday]
+  chai-stall:
+    setting: a little roadside chai stall with a wooden counter, Lumi pouring tea from a kettle into small clay cups
+    props: [clay kulhads, a plate of biscuits, a steaming kettle, a bench for visitors]
+    good_for: [community news, contributor thanks, small fixes, monsoon chats]
+  workshop:
+    setting: a cosy wooden workshop with a big workbench, Lumi tightening a bolt on a small friendly machine
+    props: [a tool board, jars of screws, blueprints with no writing, a warm desk lamp]
+    good_for: [bug fixes, refactors, reliability and infrastructure work]
+  kitchen-baking:
+    setting: a warm cottage kitchen, Lumi in an apron pulling a tray of fresh cookies out of an oven
+    props: [mixing bowls, a rolling pin, flour on the counter, a window showing the season outside]
+    good_for: [new features, work that was cooking for a while, festival treats]
+  storyteller:
+    setting: Lumi sitting on a tree stump or cushion reading from a big open storybook to a small audience of animal friends
+    props: [the open book with blank pages, a lantern, cushions]
+    good_for: [docs, guides, write-ups, recaps, blog posts]
+  garden:
+    setting: a vegetable and flower garden, Lumi watering a row of sprouting seedlings
+    props: [a watering can, seed packets with no writing, a wheelbarrow, butterflies]
+    good_for: [new contributors, first PRs, GSoC, growth and onboarding]
+    themes: [season, elixpo, holi, birthday]
+  post-office:
+    setting: a tiny village post office counter, Lumi stamping and sorting envelopes and parcels
+    props: [a wooden letter rack, parcels tied with string, a brass bell]
+    good_for: [mail and notification features, announcements, newsletters]
+  kite-flying:
+    setting: an open hilltop meadow, Lumi running with a big diamond kite on a long string
+    props: [a spool of string, more kites in the sky, a picnic basket]
+    good_for: [launches, big releases, news that something is now live]
+    themes: [spring, summer, autumn, independence-day, republic-day, new-year]
+  boat-trip:
+    setting: a calm lake, Lumi rowing a little wooden boat with friends aboard
+    props: [paddles, lily pads, a small flag shape with no symbols, reeds on the shore]
+    good_for: [migrations, moving to a new platform, journeys, roadmaps]
+    themes: [summer, monsoon, autumn, spring]
+  stargazing:
+    setting: a hilltop at warm golden dusk (sky stays light amber and peach, never dark), Lumi looking through a brass telescope
+    props: [a blanket, a lantern, the first few stars, a notebook]
+    good_for: [roadmaps, plans, research, what comes next]
+  market-stall:
+    setting: a cheerful market stall with a striped awning, Lumi arranging neat little boxes on the counter
+    props: [baskets, small crates, bunting, a brass weighing scale]
+    good_for: [new tools or packages, showcases, demos]
+  building-blocks:
+    setting: a sunny playroom floor, Lumi stacking big wooden building blocks into a small tower
+    props: [blocks with simple shapes and no letters, a toy crane, a rug]
+    good_for: [architecture work, new modules, building foundations]
 
 # The news scene: what Lumi is doing because of this update, in one short line, for example
 # "Lumi proudly holds up a new export button" for a LixSketch export feature. Written by the
