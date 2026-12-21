@@ -33,7 +33,7 @@ All model traffic goes through `rtk.Router` to Pollinations
 | --- | --- | --- | --- |
 | `triage` | `openai/gpt-5.4-nano` | Elixpoo triage | 1 per human-authored issue or PR event |
 | `repository_agent` | `openai/gpt-5.4-nano` | `@elixpoo` mentions from org members, including requested reviews | 1 per mention |
-| `discussions` | `openai/gpt-5.4-nano` | Discussions posts and replies | 1 per post or reply |
+| `discussions` | `openai/gpt-5.4-nano` | Discussions posts, replies, and news drafts | 1 per post, reply, or eligible draft |
 | `safety` | `qwen-safety` | Gate before posting model-written text publicly | 1 per public post |
 | `classify` | `openai/gpt-5.4-nano` | Older squads (not on the v2 event path) | — |
 
@@ -142,6 +142,30 @@ in their own words) on a pull request.
   GraphQL cursors and calls no model unless it finds a new mention from a
   member. Requests to change code get the same fixed refusal.
 
+### Weekly Elixpo News (`elixpo-news.yml`)
+
+- **Drafts:** Mondays at 09:23 UTC, or on manual dispatch with a blank artifact
+  ID. Each edition covers the previous complete Monday–Sunday UTC week. The
+  job reads up to 200 recent merge results from the public GitHub API. It uses
+  conventional PR titles and labels to select up to eight highlights, with
+  up to two per repository. An empty week produces no draft.
+- **Writing:** code selects every source and renders every link. The writing
+  model receives only the selected public PR titles and references. Drafts
+  use the configured writing and `qwen-safety` models only when Pollinations
+  confirms both are free-tier. If either model is unavailable on the free
+  tier, the draft uses the public PR headlines. A rejected model draft is
+  blocked before uploading any artifact.
+- **Approval:** download the `elixpo-news` artifact from the successful draft
+  run on `main` and review `edition.md`. To approve it, dispatch **Elixpo News**
+  via **Run workflow** on `main` with the artifact ID printed in the draft
+  run summary. GitHub requires repository write access for manual dispatch.
+  Draft artifacts expire after 14 days.
+- **Publication:** the approved edition is posted to **Announcements** in
+  `elixpo/elixpo`. The workflow checks the artifact's origin and verifies that
+  the source repositories and destination are still public. A marker prevents
+  publishing a second edition for the same week. Publishing uses the existing
+  `ELIXPOO_GITHUB_DISCUSSIONS_TOKEN` and makes no model calls.
+
 ### Deterministic jobs: no model, ever
 
 | Workflow | Schedule | What it does |
@@ -185,11 +209,11 @@ in their own words) on a pull request.
 
 | Secret / variable | Used for |
 | --- | --- |
-| `ELIXPO_POLLINATIONS_API_KEY` | Model calls: triage, mentions (and requested reviews), Discussions |
+| `ELIXPO_POLLINATIONS_API_KEY` | Model calls: triage, mentions (and requested reviews), Discussions, eligible news drafts |
 | `ELIXPOO_GITHUB_AGENTIC_TOKEN` | Reading, commenting, editing titles and descriptions, labels, assignees and review requests as elixpoo (contents read only; never writes code) |
 | `ELIXPOO_GITHUB_PROJECT_TOKEN` + `ELIXPO_GITHUB_PROJECT_OWNER` / `_NUMBER` | Project fields |
 | `ELIXPOO_GIST_AGENTIC_TOKEN` + `ELIXPOO_FOLLOWUP_GIST_ID` / `ELIXPOO_CACHE_GIST_ID` | Merge memory and the shared cache |
-| `ELIXPOO_GITHUB_DISCUSSIONS_TOKEN` | Discussions GraphQL |
+| `ELIXPOO_GITHUB_DISCUSSIONS_TOKEN` | Discussions GraphQL, including approved news editions |
 | `ELIXPOO_GITHUB_ROLLOUT_TOKEN` | Rollout PRs and the repository-standard audit |
 
 [`config/token_policy.yaml`](../config/token_policy.yaml) lists which
