@@ -105,3 +105,11 @@ describe("the loop", () => {
     assert.deepEqual(p.actions, [write]);
   });
 });
+
+test("the prompt tells her to act, retry, and keep tool names to herself", async () => {
+  const { agentSystem } = await import("../src/ai.ts");
+  const s = agentSystem("member");
+  assert.match(s, /Act, don't ask/);
+  assert.match(s, /run the lookup again/);
+  assert.match(s, /Never name your tools/);
+});
