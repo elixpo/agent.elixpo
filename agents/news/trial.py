@@ -54,7 +54,7 @@ API = "https://gen.pollinations.ai"
 DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
 FALLBACK_IMAGE_MODEL = "microsoft/mai-image-2.7"
 OUT = settings.root / "news-trials"
-# References are served from the PR #90 branch until it merges; then switch it to "main".
+# Reference images are fetched from main by URL.
 RAW = "https://raw.githubusercontent.com/elixpo/agent.elixpo/main/"
 BANNED = ["revolutionary", "game-changing", "game changing", "excited to announce", "unlock",
           "leverage", "seamless", "accepted into gsoc", "selected for gsoc"]
