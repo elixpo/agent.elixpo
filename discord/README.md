@@ -7,6 +7,9 @@ Server invite: https://discord.gg/j22vEqEy4b (never expires).
 Lumi's slash commands live in [`workers/lumi-discord`](../workers/lumi-discord). The feeds are separate and post through channel webhooks:
 - `#status` and `#infra-alerts` come from the status watcher in elixpo/status.elixpo.
 - `#pr-updates` comes from the merge-memory job in this repo.
+- `#announcements` gets the curated news posts from `agents/news`.
+
+The script follows the live server: channels you moved or removed by hand were moved or removed here too. `Admin Lounge` and `server-hub` sit outside any category on purpose, and `FINAL=1` never deletes them.
 
 ## Run it
 
@@ -32,7 +35,7 @@ It is safe to re-run. Channels are matched by their plain words, ignoring emoji 
 The script and `run.sh` never print secrets. Never commit them.
 - **Bot token:** read from `$DISCORD_BOT_TOKEN` or `~/.config/elixpo-discord/bot-token` (chmod 600). To save it without echoing it:
   `mkdir -p ~/.config/elixpo-discord && read -rs T && printf %s "$T" > ~/.config/elixpo-discord/bot-token && chmod 600 ~/.config/elixpo-discord/bot-token; unset T`
-- **Webhook URLs:** the Lumi Status, Lumi Deploys, Lumi Alerts and Lumi Changelog webhooks are saved to `~/.config/elixpo-discord/webhooks.json` (chmod 600).
+- **Webhook URLs:** the Lumi Status, Lumi Deploys, Lumi Alerts, Lumi Changelog, Lumi News (`#announcements`, for the news pipeline) and Lumi Audit (`#mod-log`, for Lumi's GitHub actions) webhooks are saved to `~/.config/elixpo-discord/webhooks.json` (chmod 600), keyed by channel. Re-runs reuse any webhook the bot already made in a channel instead of adding another.
 - **Emoji codes:** saved to `~/.config/elixpo-discord/emojis.json`.
 
 The bot needs Administrator. Invite it with:

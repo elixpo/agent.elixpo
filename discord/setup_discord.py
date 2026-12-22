@@ -96,6 +96,7 @@ ROLES = [
     ("Minecraft", 0x5B8731, False, True, "0"),   # onboarding "Do you play Minecraft?"; pinged for server news
 ]
 STAFF = ("Org Admin", "Maintainer", "GSoC Mentor", "Community Manager")
+LUMI_COLOUR = 0x3DDC97   # Lumi's own role (the bot's managed role)
 # Who can see private channels, by mode. Elixpo and Admin have Administrator and see everything anyway;
 # they are listed so the rule is explicit. Everyone else sees only the public channels.
 ACCESS = {
@@ -126,27 +127,10 @@ LAYOUT = [
              topic="Every link you need: site, GitHub, Discussions, ideas, guides and policies."),
         dict(name="🙋┃introductions", alias=["introductions"], slow=60,
              topic="Introduce yourself with the pinned template: who you are, what you build, what interests you."),
-        dict(name="📖┃faq", alias=["faq"], mode="readonly",
-             topic=f"Short answers to the questions people ask most: where to start, how to get a role, where to ask. GSoC FAQ: {SITE}/faq/"),
-    ]),
-    ("━━ 🌱 GSOC 2027 ━━", ["gsoc2027"], [
-        dict(name="🌱┃gsoc-2027", alias=["gsoc-2027"], slow=10,
-             topic=f"Questions about Elixpo's Google Summer of Code 2027 application, ideas and process. Ideas: {SITE}/ideas/"),
-        dict(name="💡┃gsoc-ideas", alias=["gsoc-ideas"], slow=10,
-             topic=f"Questions about a specific GSoC 2027 idea: scope, design, the code it touches. Name the idea in your first line. Ideas: {SITE}/ideas/"),
-        dict(name="🧩┃warm-up-help", alias=["warm-up-help"], slow=10,
-             topic="Stuck on a warm-up issue? Link the issue, say what you tried and paste the error."),
-        dict(name="📝┃proposal-tips", alias=["proposal-tips"], slow=10,
-             topic=f"How to write a strong proposal. Don't post your full proposal here. Guide: {SITE}/proposal/"),
-    ]),
-    ("━━ 🧰 CORE PROJECTS ━━", ["coreprojects", "projects", "code"], [
-        dict(name="🦀┃crumb", alias=["crumb"], topic="Crumb, Elixpo's Rust agent harness. Repo: https://github.com/elixpo/crumb.elixpo"),
-        dict(name="✍️┃lixblogs", alias=["lixblogs"], topic="LixBlogs, Elixpo's blogging platform. Repo: https://github.com/elixpo/blogs.elixpo"),
-        dict(name="🎨┃lixsketch", alias=["lixsketch"], topic="LixSketch, Elixpo's sketching canvas. Repo: https://github.com/elixpo/sketch.elixpo"),
-        dict(name="🐼┃falera", alias=["falera"], topic="Falera and FaleraOS, Elixpo's open hardware badge. Repo: https://github.com/elixpo/falera"),
     ]),
     ("━━ 💬 COMMUNITY ━━", ["community"], [
         dict(name="💬┃general", alias=["general"], slow=3, topic="Chat about Elixpo and open source. Keep it kind."),
+        dict(name="🤙┃chit-chat", alias=["chit-chat"], type=2),
         dict(name="🛠️┃dev-talk", alias=["dev-talk", "dev-general"], topic="Development talk for every Elixpo project: Crumb, LixBlogs, LixSketch, Falera, elixpo.com, accounts, mails, packages, lixrl, me.elixpo, Elixpoo, hardware and research. Name the repo in your message."),
         dict(name="❓┃help", alias=["help", "questions"], slow=5,
              topic="Ask for help: one post per problem. Title it with the problem, say what you tried, paste the exact error and your OS, and tag the project. Mark the answer when solved.",
@@ -161,23 +145,27 @@ LAYOUT = [
         dict(name="🚀┃showcase", alias=["showcase"],
              topic="Show what you built with or for Elixpo: a demo, your first merged PR, a blog post, a design or hardware. Add a screenshot or link and one line on what it does.",
              tags=["Demo", "Pull request", "Blog post", "Hardware", "Design", "Other"]),
-        dict(name="📎┃resources", alias=["resources"], topic="Useful tutorials, articles and talks. Add a line on why it's worth reading."),
         dict(name="📅┃events", alias=["events"], mode="announce", topic="Office hours, talks and community calls. Times are given in UTC."),
         dict(name="🎉┃off-topic", alias=["off-topic"], slow=3, topic="Anything that isn't about Elixpo. Keep it safe-for-work and kind."),
+        dict(name="🌱┃gsoc-2027", alias=["gsoc-2027"], slow=10,
+             topic=f"Questions about Elixpo's Google Summer of Code 2027 application, ideas and process. Ideas: {SITE}/ideas/"),
         dict(name="😂┃memes", alias=["memes"], slow=5, topic="Programming and tech memes. Safe for work, nothing aimed at real people."),
         dict(name="⛏️┃minecraft", alias=["minecraft"], topic="Minecraft: builds, servers, redstone and mods. Keep it kind."),
     ]),
-    ("━━ 📚 LEARN ━━", ["learn"], [
-        dict(name="🦀┃learn-rust", alias=["learn-rust"], topic="Learning Rust: questions, exercises and resources. Crumb is a good codebase to read."),
-        dict(name="🌐┃learn-web", alias=["learn-web"], topic="Learning web development: HTML, CSS, TypeScript, React and Next.js."),
-        dict(name="🔋┃learn-hardware", alias=["learn-hardware"], topic="Learning electronics and embedded work: ESP32, MicroPython, soldering, 6502."),
-        dict(name="🐙┃learn-git", alias=["learn-git"], topic="Git and GitHub: branches, rebases, pull requests and fixing a mess. No question is too basic."),
-        dict(name="📖┃study-group", alias=["study-group"], topic="Find people to learn with: post the topic, your level and when you're free (in UTC)."),
+    ("━━ 🌱 GSOC 2027 ━━", ["gsoc2027"], [
+        dict(name="💡┃gsoc-ideas", alias=["gsoc-ideas"], slow=10,
+             topic=f"Questions about a specific GSoC 2027 idea: scope, design, the code it touches. Name the idea in your first line. Ideas: {SITE}/ideas/"),
+        dict(name="🧩┃warm-up-help", alias=["warm-up-help"], slow=10,
+             topic="Stuck on a warm-up issue? Link the issue, say what you tried and paste the error."),
+        dict(name="📝┃proposal-tips", alias=["proposal-tips"], slow=10,
+             topic=f"How to write a strong proposal. Don't post your full proposal here. Guide: {SITE}/proposal/"),
+        dict(name="🧑‍🏫┃mentors", alias=["mentors"], mode="mentors", topic="Mentors: reviews, assigned issues and contributor follow-ups."),
     ]),
-    ("━━ 🎮 FUN ━━", ["fun"], [
-        dict(name="🎵┃music", alias=["music"], topic="What you listen to while you code."),
-        dict(name="🐾┃pets", alias=["pets"], topic="Pictures of your pets, desk companions welcome."),
-        dict(name="📸┃setups", alias=["setups"], topic="Show your desk, keyboard or terminal setup."),
+    ("━━ 🧰 CORE PROJECTS ━━", ["coreprojects", "projects", "code"], [
+        dict(name="🦀┃crumb", alias=["crumb"], topic="Crumb, Elixpo's Rust agent harness. Repo: https://github.com/elixpo/crumb.elixpo"),
+        dict(name="✍️┃lixblogs", alias=["lixblogs"], topic="LixBlogs, Elixpo's blogging platform. Repo: https://github.com/elixpo/blogs.elixpo"),
+        dict(name="🎨┃lixsketch", alias=["lixsketch"], topic="LixSketch, Elixpo's sketching canvas. Repo: https://github.com/elixpo/sketch.elixpo"),
+        dict(name="🐼┃falera", alias=["falera"], topic="Falera and FaleraOS, Elixpo's open hardware badge. Repo: https://github.com/elixpo/falera"),
     ]),
     ("━━ 📡 INFRA ━━", ["infra"], [   # Admins only
         dict(name="📡┃status", alias=["status"], mode="admin",
@@ -188,6 +176,14 @@ LAYOUT = [
              topic="Detailed alerts from the infra watchers, including error counts and internal details."),
         dict(name="🛠┃infra-ops", alias=["infra-ops"], mode="admin",
              topic="Admin discussion of incidents and infrastructure work."),
+    ]),
+    ("━━ 🛡 MODS ━━", ["mods"], [
+        dict(name="🛡┃mod-chat", alias=["mod-chat"], mode="staff", topic="Moderators: discuss reports and decisions here."),
+        dict(name="🚨┃mod-alerts", alias=["automod-alerts", "mod-alerts"], mode="staff", topic="AutoMod alerts and Discord's community and safety updates."),
+        dict(name="💼┃staff-chat", alias=["staff-chat"], mode="staff", topic="Admins, mentors and the coordinator only."),
+        dict(name="📒┃mod-log", alias=["mod-log"], mode="staff", topic="A record of moderation actions: who, what, why. One line each."),
+        dict(name="🚪┃join-leaves", alias=["join-leaves"], mode="staff", topic="Discord's join messages."),
+        dict(name="🗓┃events-planning", alias=["events-planning"], mode="staff", topic="Plan office hours, talks and community calls before they go in events."),
     ]),
     ("━━ 🤖 BOTS ━━", ["bots"], [
         dict(name="🤖┃bot-commands", alias=["bot-commands"], topic="Use bot commands here so other channels stay readable."),
@@ -200,22 +196,11 @@ LAYOUT = [
         dict(name="🎤┃Community Stage", alias=["communitystage"], type=13),
         dict(name="🎮┃Gaming", alias=["gaming"], type=2),
     ]),
-    ("━━ 🛡 MODS ━━", ["mods"], [
-        dict(name="🛡┃mod-chat", alias=["mod-chat"], mode="staff", topic="Moderators: discuss reports and decisions here."),
-        dict(name="🚨┃mod-alerts", alias=["automod-alerts", "mod-alerts"], mode="staff", topic="AutoMod alerts and Discord's community and safety updates."),
-        dict(name="📒┃mod-log", alias=["mod-log"], mode="staff", topic="A record of moderation actions: who, what, why. One line each."),
-        dict(name="🚪┃join-leaves", alias=["join-leaves"], mode="staff", topic="Discord's join messages."),
-        dict(name="🗓┃events-planning", alias=["events-planning"], mode="staff", topic="Plan office hours, talks and community calls before they go in events."),
-    ]),
-    ("━━ 🔒 STAFF ━━", ["staff"], [
-        dict(name="💼┃staff-chat", alias=["staff-chat"], mode="staff", topic="Admins, mentors and the coordinator only."),
-        dict(name="📋┃gsoc-admin", alias=["gsoc-admin"], mode="staff", topic="GSoC application tasks, mentor assignments and deadlines."),
-        dict(name="🧑‍🏫┃mentors", alias=["mentors"], mode="mentors", topic="Mentors: reviews, assigned issues and contributor follow-ups."),
-        dict(name="🔈┃Admin Lounge", alias=["adminlounge"], type=2, mode="admin"),
-    ]),
 ]
 # Template leftovers to remove if empty
 REMOVE = ["show-your-art", "code-help", "creation"]
+# Channels kept outside any category on purpose; FINAL=1 never deletes them.
+KEEP_LOOSE = ["Admin Lounge", "server-hub"]
 
 # ── Name style ──────────────────────────────────────────────────────────────
 # Names above are written "━━ 📌 START HERE ━━" and "👋┃welcome"; the style below decides how they
@@ -413,37 +398,14 @@ def more_posts():
             [what, "", f"Repository: {GH}{repo}", "Read the README to set it up, then look for issues labelled `good first issue`.", *extra,
              "", "Questions about this project go here. Bugs go in the repository's GitHub issues."])))
     return [
-        ("faq", "📖 **FAQ**", embed("Frequently asked questions", "\n".join([
-            f"**Where do I start?** Read the contributor guide ({SITE}/contributor-guide/), then pick an issue from {{#find-an-issue}}.",
-            "**How do I get a role?** Server name → Channels & Roles, and pick what interests you.",
-            "**Where do I ask?** Project questions in the project channel, anything else in {#help}.",
-            "**Is Elixpo in GSoC 2027?** Elixpo is applying to be a mentoring organisation. Google announces accepted organisations on 18 Feb 2027.",
-            f"**Can I contact a mentor directly?** Ask in the open so others learn too. GSoC FAQ: {SITE}/faq/",
-            "**Who do I tell about a problem?** A @GSoC Mentor, or email gsoc@elixpo.com.",
-        ]))),
-        ("gsoc-ideas", "💡 **Asking about an idea**", embed("Asking about a GSoC idea", "\n".join([
-            "Start your message with the idea's name, then ask one clear question.",
-            "Read the idea page and the code it names first: the best questions mention a file or function.",
-            "", f"All ideas, with their mentors: {SITE}/ideas/",
-            "Long design discussions belong in the idea's GitHub Discussions thread, linked from each idea page.",
-        ]))),
-        ("find-an-issue", "🎯 **Finding an issue**", embed("Finding something to work on", "\n".join([
-            "Tell us what you know (languages, tools) and what you'd like to learn, and someone will suggest an issue.",
-            "", "Or search for yourself:",
-            "• [Good first issues across Elixpo](https://github.com/search?q=org%3Aelixpo+is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee&type=issues)",
-            "• [Warm-up issues](https://github.com/search?q=org%3Aelixpo+is%3Aissue+is%3Aopen+label%3Awarm-up+no%3Aassignee&type=issues)",
-            "", "Comment on the issue before you start so two people don't take the same one.",
-        ]))),
         ("events", "📅 **Events**", embed("Events", "Office hours, talks and community calls are announced here, with times in UTC. Pick **Events** in Channels & Roles to be pinged.")),
-        ("bot-commands", "🤖 **Lumi's commands**", embed("Lumi, Elixpo's bot", "\n".join([
-            "`/status` service health · `/warmups [project]` open warm-up issues · `/changelog <project>` recent merges",
-            "`/ideas` GSoC 2027 ideas · `/links` important links · `/help` all commands",
+        ("bot-commands", "🤖 **Lumi's commands**", embed("Lumi, Elixpo's panda", "\n".join([
+            "**Ask:** `/ask <question>` anything about Elixpo · right-click a message → Apps → **Ask Lumi**",
+            "**Explore:** `/status` service health · `/changelog <project>` recent merges · `/ideas` GSoC 2027 ideas · `/links`",
+            "**Contribute:** `/warmups [project]` open warm-up issues · `/issue <project>` describe a bug or idea and Lumi opens a clear GitHub issue",
+            "**Mentors and admins:** `/gh` edits issues and pull requests; every action is logged in #mod-log",
+            "`/help` shows all of this, only to you.",
         ]))),
-        ("resources", "📎 **Sharing a resource**", embed("Sharing a resource", "Post a link with one line on what it teaches and who it's for. No paywalled or pirated material, and no affiliate links.")),
-        ("learn-rust", "📌 **Learning Rust**", embed("Learning Rust", "Start with [The Rust Book](https://doc.rust-lang.org/book/) and [Rustlings](https://github.com/rust-lang/rustlings). When you're ready, read Crumb's code in {#crumb}.")),
-        ("learn-web", "📌 **Learning web development**", embed("Learning web development", "[MDN Learn](https://developer.mozilla.org/en-US/docs/Learn), the [TypeScript handbook](https://www.typescriptlang.org/docs/handbook/intro.html), [react.dev](https://react.dev/learn) and the [Next.js docs](https://nextjs.org/docs). LixBlogs and LixSketch are good codebases to read.")),
-        ("learn-hardware", "📌 **Learning hardware**", embed("Learning hardware", "[MicroPython docs](https://docs.micropython.org/), [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) and [6502.org](http://6502.org/). Falera runs MicroPython on an ESP32-S3: see {#falera}.")),
-        ("learn-git", "📌 **Learning Git**", embed("Learning Git", "[Pro Git](https://git-scm.com/book) (free), [GitHub Skills](https://skills.github.com/) and [Oh Shit, Git!?!](https://ohshitgit.com/). Ask anything: no question is too basic.")),
     ]
 
 def forum_posts():
@@ -570,6 +532,17 @@ def main():
                        "role Elixpo: Administrator", fatal=False) and not DRY:
             print("  → Set it by hand: Server Settings → Roles → Elixpo → Permissions → Administrator "
                   "(the bot can't edit a role placed above its own).")
+    # Lumi's own role is the one Discord made when the bot joined (managed, tagged with the bot's id).
+    # It gets a name, a colour and its own group in the member list, so people can tell Lumi is the bot.
+    me_id = (call("GET", "/users/@me", fatal=False) or {}).get("id")
+    lumi = next((r for r in roles.values() if r.get("managed") and (r.get("tags") or {}).get("bot_id") == me_id), None)
+    if lumi:
+        want = {"name": "Lumi", "color": LUMI_COLOUR, "hoist": True}
+        if all(lumi.get(k) == v for k, v in want.items()):
+            print("ok role Lumi")
+        elif not write("PATCH", f"/guilds/{gid}/roles/{lumi['id']}", want, "role Lumi: name, colour, shown separately", fatal=False) and not DRY:
+            print("  → Set it by hand: Server Settings → Roles → lumi → rename to Lumi, colour "
+                  f"#{LUMI_COLOUR:06X}, turn on 'Display role members separately' (a bot can't edit its own top role).")
 
     def overwrites(mode):
         ro = perms("SEND", "PUBLIC_THREADS", "THREAD_SEND")
@@ -736,7 +709,7 @@ def main():
 
     if FINAL:
         print("\n== 4. Remove everything that is not in the plan")
-        extra = [c for c in existing if c["id"] not in used]
+        extra = [c for c in existing if c["id"] not in used and key(c["name"]) not in [key(k) for k in KEEP_LOOSE]]
         for c in sorted(extra, key=lambda c: c["type"] == 4):  # channels first, then the emptied categories
             fallback = ids.get("rules") if c["type"] != 4 else None
             if fallback:
@@ -930,12 +903,17 @@ def main():
     hooks_file = Path.home() / ".config/elixpo-discord/webhooks.json"
     hooks = json.loads(hooks_file.read_text()) if hooks_file.exists() else {}
     LUMI_ICON = LUMI.parents[2] / "pitch-deck/assets/lumi-mark.webp"
+    app_id = (call("GET", "/applications/@me", fatal=False) or {}).get("id")
+    # announcements: the news pipeline's posts; mod-log: an audit line for every GitHub action Lumi takes
     for ch, hook_name in [("status", "Lumi Status"), ("deployments", "Lumi Deploys"),
-                          ("infra-alerts", "Lumi Alerts"), ("pr-updates", "Lumi Changelog")]:
-        cid = ids[ch]
-        if str(cid).startswith("<"):
+                          ("infra-alerts", "Lumi Alerts"), ("pr-updates", "Lumi Changelog"),
+                          ("announcements", "Lumi News"), ("mod-log", "Lumi Audit")]:
+        cid = ids.get(ch)
+        if not cid or str(cid).startswith("<"):
             print(f"would create webhook {hook_name} in {ch}"); continue
-        found = next((w for w in call("GET", f"/channels/{cid}/webhooks", fatal=False) or [] if w.get("token") and w.get("name") in (hook_name, hook_name.replace("Lumi", "Elixpo"), "Elixpo GitHub", "Elixpo Deploys", "Elixpo Infra Alerts")), None)
+        # Reuse any webhook this app made in the channel, whatever it is called now, so re-runs never duplicate.
+        found = next((w for w in call("GET", f"/channels/{cid}/webhooks", fatal=False) or []
+                      if w.get("token") and (w.get("application_id") == app_id or w.get("name") == hook_name)), None)
         if not found:
             found = write("POST", f"/channels/{cid}/webhooks", {"name": hook_name, "avatar": png_data(LUMI_ICON, 256)}, f"webhook {hook_name} in {ch}", fatal=False)
         elif found.get("name") != hook_name:
@@ -968,7 +946,7 @@ def main():
     print("\n== 11. Bot profile (avatar, banner, server nickname, app listing)")
     write("PATCH", "/users/@me", {"avatar": png_data(ICON, 512), "banner": banner_data()},
           "bot avatar (Elixpo icon) and banner (from the site's social image)", fatal=False)
-    write("PATCH", f"/guilds/{gid}/members/@me", {"nick": "Elixpo"}, "bot nickname in the server: Elixpo", fatal=False)
+    write("PATCH", f"/guilds/{gid}/members/@me", {"nick": "Lumi"}, "bot nickname in the server: Lumi", fatal=False)
     write("PATCH", "/applications/@me", {
         "description": "Elixpo's server assistant. Elixpo builds open-source tools in public and is applying to Google Summer of Code 2027. https://gsoc.elixpo.com",
         "tags": ["open-source", "gsoc", "community"],
