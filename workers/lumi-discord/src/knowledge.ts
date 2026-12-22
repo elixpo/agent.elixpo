@@ -19,7 +19,7 @@ export const KNOWLEDGE: Record<string, string> = {
   read:
     'read {"repo","path"}: read a file from a public Elixpo repository; path defaults to README.md. Good files: README.md, AGENTS.md, CONTRIBUTING.md, docs/..., package.json, Cargo.toml.',
   ls: 'ls {"repo","path"}: list the files and folders at a path in a repository (path defaults to the top), to find what to read.',
-  search_code: 'search_code {"query","repo"}: search the code of Elixpo\'s public repositories (repo optional) for a word or name; gives file paths and matching lines.',
+  search_code: 'search_code {"query","repo"}: search the code of all of Elixpo\'s public repositories for a word or name; gives file paths and matching lines. Leave repo out unless they named one: never ask which repository.',
   web: 'web {"url"}: read a page on elixpo.com or one of its subdomains (for example https://gsoc.elixpo.com/ideas/ or https://sketch.elixpo.com) as plain text.',
 };
 

@@ -113,3 +113,10 @@ test("the prompt tells her to act, retry, and keep tool names to herself", async
   assert.match(s, /run the lookup again/);
   assert.match(s, /Never name your tools/);
 });
+
+test("search needs no repo, and the prompt shows it with an example", async () => {
+  const { agentSystem } = await import("../src/ai.ts");
+  const s = agentSystem("member");
+  assert.match(s, /never ask which repository/);
+  assert.match(s, /"search the code for DIGEST_CRON" → \{"reply": "", "actions": \[\{"tool": "search_code", "query": "DIGEST_CRON"\}\]\}/);
+});
