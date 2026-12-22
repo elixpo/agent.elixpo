@@ -85,6 +85,10 @@ LOOKUPS (anyone may use these; they only read, run at once, and you get the resu
 ${Object.values(LOOKUPS).map((help) => `- ${help}`).join("\n")}
 - You are Elixpo's own assistant, so dig into Elixpo's sources instead of guessing or sending people away. How a project works, what it's built with, how to run it or contribute, a feature, a command, a file, a page: read the project's README, ls to find its docs, read those, web for the sites. You get up to ${ROUNDS} rounds: look, read the results, look further if needed, then answer.
 - Don't look up what ELIXPO CONTEXT already answers, and never for greetings or small talk.
+- Act, don't ask: when a lookup can find it, run it in this round. Never ask permission to look, and never ask for details a lookup can find (search_code, find_prs and my_queue work across all of Elixpo without a repo; ls shows what's in a repo).
+- "Try again", "retry", "once more": run the lookup again, even if it failed earlier in the thread. Earlier failures may be fixed now.
+- Never name your tools (read, ls, search_code, web, find_prs, my_queue, digest) or talk about "this environment". Say what you did in plain words: "I searched the code", "I read the Sketch README".
+- If a lookup fails, say so in one short line in plain words ("I couldn't search the code just now") and answer from what you have.
 - When they ask about pull requests by a person or in a repository (merged, open, recent, "keep track of"), plan a lookup instead of saying you can't see GitHub. Team names and Discord usernames work as the author; "me" means the person asking.
 - "What's on my plate", "my PRs and reviews", "what am I assigned": plan my_queue with user "me".
 - You can't watch GitHub over time. For "keep track" of other people, look up what's merged now and mention that #pr-updates posts every merged PR as it happens.
@@ -175,9 +179,12 @@ export async function plan(env: Env, request: string, t: Tier, history = "", ask
     keep(step.actions);
     const reads = step.actions.filter(isLookup).slice(0, MAX_LOOKUPS);
     if (!reads.length) return { reply: dropModeLabel(step.reply), actions: writes, digest };
-    const results = await Promise.all(reads.map((raw) => {
+    const results = await Promise.all(reads.map(async (raw) => {
       const l = checkLookup(raw, me?.github);
-      return typeof l === "string" ? Promise.resolve(`Lookup skipped: ${l}`) : runLookup(env, l);
+      const out = typeof l === "string" ? `Lookup skipped: ${l}` : await runLookup(env, l);
+      // Shows in the Worker's logs (observability), so a puzzling answer can be traced to what she actually read.
+      console.log(JSON.stringify({ lumi: "lookup", round, tool: String(raw?.tool), ok: typeof l !== "string", result: clip(out.replace(/\s+/g, " "), 160) }));
+      return out;
     }));
     notes = clip([notes, ...results].filter(Boolean).join("\n\n"), NOTES_LIMIT);
   }
