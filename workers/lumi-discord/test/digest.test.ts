@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
-import { DIGEST_CRON, LumiDigest, digestCommand, digestMessage, plate, runDigests } from "../src/digest.ts";
+import { DIGEST_CRON, LumiDigest, digestAction, digestMessage, plate, runDigests } from "../src/digest.ts";
 import worker from "../src/index.ts";
 
 const VIVEK = { id: "1083410267607683153", name: "Vivek" };
@@ -71,12 +71,12 @@ test("plate shows a self-assigned PR once", async () => {
   assert.deepEqual(p.mine.map((it) => it.number), [12]);
 });
 
-describe("/digest", () => {
+describe("digest via @Lumi", () => {
   test("on: the team needs no username; a private thread is opened and the first digest posted", async () => {
     const { map, DIGEST } = memoryStore();
     const calls = network({ "review-requested:ez-vivek": [pr(306, "Fix export")] });
     const env = { DISCORD_BOT_TOKEN: "t", DIGEST } as any;
-    const said = await digestCommand(env, "on", VIVEK, { id: "42", type: 0 });
+    const said = await digestAction(env, "on", VIVEK, { id: "42", type: 0 });
     assert.match(said, /Subscribed.*ez-vivek.*<#555>/);
     const made = calls.find((c) => c.url.endsWith("/channels/42/threads"))!;
     assert.equal(made.body.type, 12);
@@ -89,9 +89,9 @@ describe("/digest", () => {
     const { map, DIGEST } = memoryStore();
     const calls = network();
     const env = { DISCORD_BOT_TOKEN: "t", DIGEST } as any;
-    assert.match(await digestCommand(env, "on", STRANGER, { id: "77", type: 11 }), /Tell me your GitHub username/);
-    assert.match(await digestCommand(env, "on", STRANGER, { id: "77", type: 11 }, "bad name!"), /isn't a GitHub username/);
-    assert.match(await digestCommand(env, "on", STRANGER, { id: "77", type: 11 }, "@octocat"), /octocat.*<#77>/);
+    assert.match(await digestAction(env, "on", STRANGER, { id: "77", type: 11 }), /Tell me your GitHub username/);
+    assert.match(await digestAction(env, "on", STRANGER, { id: "77", type: 11 }, "bad name!"), /isn't a GitHub username/);
+    assert.match(await digestAction(env, "on", STRANGER, { id: "77", type: 11 }, "@octocat"), /octocat.*<#77>/);
     assert.ok(!calls.some((c) => c.url.endsWith("/threads")));
     assert.equal((map.get("sub:999") as any).thread, "77");
   });
@@ -100,16 +100,16 @@ describe("/digest", () => {
     const { map, DIGEST } = memoryStore();
     network();
     const env = { DISCORD_BOT_TOKEN: "t", DIGEST } as any;
-    assert.match(await digestCommand(env, "now", VIVEK, { id: "42", type: 0 }), /aren't subscribed/);
-    await digestCommand(env, "on", VIVEK, { id: "42", type: 0 });
-    assert.match(await digestCommand(env, "now", VIVEK, { id: "42", type: 0 }), /Posted in <#555>/);
-    assert.match(await digestCommand(env, "off", VIVEK, { id: "42", type: 0 }), /no more/);
+    assert.match(await digestAction(env, "now", VIVEK, { id: "42", type: 0 }), /aren't subscribed/);
+    await digestAction(env, "on", VIVEK, { id: "42", type: 0 });
+    assert.match(await digestAction(env, "now", VIVEK, { id: "42", type: 0 }), /Posted in <#555>/);
+    assert.match(await digestAction(env, "off", VIVEK, { id: "42", type: 0 }), /no more/);
     assert.equal(map.size, 0);
-    assert.match(await digestCommand(env, "off", VIVEK, { id: "42", type: 0 }), /weren't subscribed/);
+    assert.match(await digestAction(env, "off", VIVEK, { id: "42", type: 0 }), /weren't subscribed/);
   });
 
   test("not set up", async () => {
-    assert.match(await digestCommand({} as any, "on", VIVEK, { id: "1", type: 0 }), /isn't set up/);
+    assert.match(await digestAction({} as any, "on", VIVEK, { id: "1", type: 0 }), /isn't set up/);
   });
 });
 
@@ -118,8 +118,8 @@ describe("the daily run", () => {
     const { DIGEST } = memoryStore();
     network();
     const env = { DISCORD_BOT_TOKEN: "t", GITHUB_TOKEN: "g", DIGEST } as any;
-    await digestCommand(env, "on", VIVEK, { id: "42", type: 0 });
-    await digestCommand(env, "on", STRANGER, { id: "77", type: 11 }, "octocat");
+    await digestAction(env, "on", VIVEK, { id: "42", type: 0 });
+    await digestAction(env, "on", STRANGER, { id: "77", type: 11 }, "octocat");
     mock.restoreAll();
     mock.method(globalThis, "setTimeout", (fn: () => void) => { fn(); return 0; });
     const calls = network({ "review-requested:octocat": [pr(1, "Look")] });

@@ -131,3 +131,17 @@ test("drops a tone label", () => {
   assert.equal(dropModeLabel("**Mischief mode:** hi"), "hi");
   assert.equal(dropModeLabel("Merged in mode 2"), "Merged in mode 2");
 });
+
+test("a digest request comes back on its own, never as a GitHub write", async () => {
+  let n = 0;
+  mock.method(globalThis, "fetch", async () => {
+    n += 1;
+    const content = JSON.stringify({ reply: "On it!", actions: [{ tool: "digest", do: "on", github: "octocat" }] });
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
+  });
+  const p = await plan(ENV, "send me a daily digest, I'm octocat", "member");
+  assert.equal(n, 1);
+  assert.deepEqual(p.digest, { do: "on", github: "octocat" });
+  assert.deepEqual(p.actions, []);
+  assert.match(agentSystem("member"), /MORNING DIGEST/);
+});
