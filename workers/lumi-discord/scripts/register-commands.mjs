@@ -35,18 +35,6 @@ const commands = [
     description: "Recently merged pull requests in a project",
     options: [{ type: 3, name: "project", description: "Which project", required: true, choices }],
   },
-  {
-    name: "digest",
-    description: "A morning digest of your PRs, reviews and assignments, in your own thread",
-    options: [
-      {
-        type: 1, name: "on", description: "Subscribe (Lumi opens your thread and posts the first one)",
-        options: [{ type: 3, name: "github", description: "Your GitHub username (the core team can skip this)", required: false, max_length: 39 }],
-      },
-      { type: 1, name: "now", description: "Post today's digest in your thread right away" },
-      { type: 1, name: "off", description: "Stop the digest" },
-    ],
-  },
   { name: "ideas", description: "Elixpo's GSoC 2027 project ideas" },
   { name: "links", description: "Elixpo's important links" },
 ];

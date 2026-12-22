@@ -14,7 +14,7 @@
  */
 
 import { aboutReply, plan } from "./ai.ts";
-import { DIGEST_CRON, digestCommand, runDigests } from "./digest.ts";
+import { DIGEST_CRON, digestAction, runDigests } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
@@ -215,7 +215,7 @@ export function helpReply(staff = false): Json {
     ["🔎 Look things up", [
       "`/status` health of every Elixpo service · `/changelog <project>` latest merges",
       "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links`",
-      "`/digest on` every morning, your PRs, reviews and assignments in your own thread",
+      "**@Lumi send me a morning digest**: your PRs, reviews and assignments every day in your own thread",
     ]],
   ];
   if (staff) groups.push(["🛡️ Mentors and admins", ["Every change I make for you is logged in #mod-log."]]);
@@ -265,7 +265,8 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
       if (typeof checked === "string") refused.push(checked);
       else planned.push(checked);
     }
-    const answer = answerCard(p.reply, refused);
+    const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel.id ? channel : { id: interaction.channel_id }, p.digest.github) : "";
+    const answer = answerCard([p.reply, outcome].filter(Boolean).join("\n"), refused);
     const threadType = THREAD_FOR[channel.type];
     if (!privately && env.DISCORD_BOT_TOKEN && interaction.guild_id && threadType) {
       try {
@@ -456,11 +457,6 @@ export default {
         return deferred(() => warmupsReply(env, option(data, "project")));
       case "changelog":
         return deferred(() => changelogReply(env, option(data, "project") || "crumb"));
-      case "digest": {
-        const sub = (data.options || []).find((o: Json) => o.type === 1)?.name || "on";
-        const channel = interaction.channel || { id: interaction.channel_id };
-        return deferred(async () => ({ content: await digestCommand(env, sub, who, channel, option(data, "github")) }), true);
-      }
       case "ask": {
         const question = String(option(data, "question") || "").trim();
         if (!question) return reply(notice("Ask me something", "Try `/ask how do I start contributing?`"));

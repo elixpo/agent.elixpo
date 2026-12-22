@@ -2,9 +2,8 @@
  * The daily PR digest: each subscriber gets their own thread, and every morning Lumi posts what is
  * on their plate across Elixpo (reviews waiting on them, what's assigned to them, their open PRs).
  *
- * /digest on   subscribe; Lumi opens your thread (or uses the thread you're in) and posts the first digest
- * /digest now  post today's digest in your thread right away
- * /digest off  unsubscribe
+ * Everything goes through @Lumi: "send me a morning digest" (on: Lumi opens your thread, or uses the
+ * thread you're in, and posts the first one), "post my digest now" (now), "stop my digest" (off).
  *
  * Subscriptions live in the LumiDigest Durable Object. The daily cron (DIGEST_CRON) sends them,
  * one person at a time so GitHub's search limit holds. Days with nothing on someone's plate stay quiet.
@@ -110,7 +109,7 @@ export function digestMessage(sub: Sub, p: Plate, force = false): Json | null {
   if (p.assigned.length) parts.push(`**📌 Assigned to you (${p.assigned.length})**\n${p.assigned.map((it) => line(it)).join("\n")}`);
   if (p.mine.length) parts.push(`**🛠️ Your open PRs (${p.mine.length})**\n${p.mine.map((it) => line(it)).join("\n")}`);
   if (!total) parts.push("Nothing waiting on you right now. Enjoy the bamboo. 🎋");
-  parts.push("-# `/digest off` to stop · `/digest now` for a fresh one");
+  parts.push("-# Say \"@Lumi stop my digest\" to stop it, or \"@Lumi digest now\" for a fresh one.");
   return { content: clip(parts.join("\n\n"), 2000), allowed_mentions: { parse: [], users: [sub.user] } };
 }
 
@@ -148,8 +147,8 @@ async function threadFor(env: Env, channel: Json, sub: Omit<Sub, "thread">): Pro
   return String(made.id);
 }
 
-/** /digest on|now|off. Returns the private reply text. */
-export async function digestCommand(env: Env, action: string, who: { id: string; name: string }, channel: Json, github?: string): Promise<string> {
+/** The digest action Lumi plans from chat: on, now or off. Returns a line for her reply. */
+export async function digestAction(env: Env, action: string, who: { id: string; name: string }, channel: Json, github?: string): Promise<string> {
   if (!env.DISCORD_BOT_TOKEN || !env.DIGEST) return "The digest isn't set up on this Lumi yet.";
   const known = (await subscribers(env)).find((s) => s.user === who.id);
   if (action === "off") {
@@ -158,13 +157,13 @@ export async function digestCommand(env: Env, action: string, who: { id: string;
     return "Done, no more morning digests. Your thread stays; delete it if you like.";
   }
   if (action === "now") {
-    if (!known) return "You aren't subscribed yet. Use `/digest on` first.";
+    if (!known) return "You aren't subscribed yet. Ask me for a morning digest first.";
     const done = await sendDigest(env, known, true);
-    return done === "sent" ? `Posted in <#${known.thread}>.` : done === "github" ? "GitHub didn't answer; try again in a minute." : "I couldn't post in your digest thread. Run `/digest on` again to get a new one.";
+    return done === "sent" ? `Posted in <#${known.thread}>.` : done === "github" ? "GitHub didn't answer; try again in a minute." : "I couldn't post in your digest thread. Ask me for the digest again and I'll open a new one.";
   }
   const team = member(who.id);
   const gh = String(github || known?.github || team?.github || "").replace(/^@/, "").trim();
-  if (!gh) return "Tell me your GitHub username: `/digest on github:<username>`.";
+  if (!gh) return "Tell me your GitHub username and I'll set it up.";
   if (!GH_USER.test(gh)) return `"${clip(gh, 40)}" isn't a GitHub username.`;
   const base = { user: who.id, name: team?.name.split(" ")[0] || clip(who.name, 40), github: gh };
   // Inside a thread: that thread. Already subscribed: keep your thread. Otherwise open one here.

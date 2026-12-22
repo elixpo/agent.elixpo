@@ -9,6 +9,7 @@
  */
 
 import { plan } from "./ai.ts";
+import { digestAction } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, check, tierFromRoles } from "./github.ts";
@@ -79,7 +80,8 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
       if (typeof checked === "string") refused.push(checked);
       else planned.push(checked);
     }
-    await reply(answerCard(p.reply, refused), target, inPlace);
+    const outcome = p.digest ? await digestAction(env, p.digest.do, { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") }, channel, p.digest.github) : "";
+    await reply(answerCard([p.reply, outcome].filter(Boolean).join("\n"), refused), target, inPlace);
   } catch (err) {
     await reply({ content: `-# I tripped over some bamboo (${(err as Error).message}). Try again in a minute.` }, target, inPlace);
     return;
