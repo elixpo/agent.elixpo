@@ -29,12 +29,14 @@ These values are **Actions variables** (not secrets):
 
 | Name | Kind | How to obtain | Used by |
 | --- | --- | --- | --- |
-| `ELIXPOO_FOLLOWUP_GIST_ID` | Identifier, not a credential (currently an org secret; moves to an Actions variable with #85) | Signed in as `elixpoo`, run `gh gist create --secret -d "elixpoo followup state" followup.json` (starting with `{}`) and copy the trailing hex ID from the returned Gist URL. | approved Gist selection for merge memory and Discussion cursors |
+| `ELIXPOO_FOLLOWUP_GIST_ID` | Identifier, not a credential (Actions variable) | Signed in as `elixpoo`, run `gh gist create --secret -d "elixpoo followup state" followup.json` (starting with `{}`) and copy the trailing hex ID from the returned Gist URL. | approved Gist selection for merge memory and Discussion cursors |
 | `ELIXPOO_CACHE_GIST_ID` | Identifier, not a credential (Actions variable) | Signed in as `elixpoo`, create a secret Gist containing `elixpoo-model-cache.json` (`{"schema_version": 1, "entries": {}}`) via `gh gist create --secret` and copy the trailing hex ID from the URL; see [shared-cache.md](shared-cache.md). | shared TTL cache Gist |
 | `ELIXPO_GITHUB_PROJECT_OWNER` | Organization or user login | Copy the owner segment from the Project V2 URL (`https://github.com/orgs/<owner>/projects/<number>`). | Project V2 lookups |
 | `ELIXPO_GITHUB_PROJECT_NUMBER` | Non-negative integer | Copy `<number>` from the Project V2 URL (`https://github.com/orgs/<owner>/projects/<number>`). | Project V2 item/field updates |
 | `ELIXPO_FOLLOWUP_TTL_DAYS` | Integer (`60`–`360`, default `360`) | Set when overriding the retention window for follow-up Gist entries. | follow-up memory pruning |
 | `ELIXPO_GITHUB_CONTROL_REPO` | `owner/repo` string | Set if pointing control-plane lookups at a fork or staging repository. | workflow dispatch / config reads |
+
+Set `ELIXPOO_FOLLOWUP_GIST_ID` (and the other variables above) at the organization level, shared with participating repositories, before moving the `v2` tag: updated merge-memory callers pass it as the `gist_id` input. Keep the legacy `ELIXPOO_FOLLOWUP_GIST_ID` secret until every participating repository has switched to the variable-based caller.
 
 ## Run it locally
 
