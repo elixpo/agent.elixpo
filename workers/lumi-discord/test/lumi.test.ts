@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
-import { agentSystem, parsePlan } from "../src/ai.ts";
+import { ASK_SYSTEM, agentSystem, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
-import { hideLinkPreviews, linkChannels } from "../src/ui.ts";
+import { hideLinkPreviews, linkChannels, noDashes } from "../src/ui.ts";
 
 const hex = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes as ArrayBuffer).toString("hex");
 const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -135,6 +135,17 @@ describe("helpers", () => {
   test("channel names become links, URL fragments and issue numbers don't", () => {
     assert.equal(linkChannels("Ask in #help or #find-an-issue."), "Ask in <#1582073220029354195> or <#1582132335657361438>.");
     assert.equal(linkChannels("See https://x.test/a#help and crumb#12 and #nope"), "See https://x.test/a#help and crumb#12 and #nope");
+  });
+
+  test("no em or en dashes reach Discord", () => {
+    assert.equal(noDashes("Hey! I'm Lumi — Elixpo's panda."), "Hey! I'm Lumi, Elixpo's panda.");
+    assert.equal(noDashes("Applications 15–30 Mar, mentors—two per idea"), "Applications 15-30 Mar, mentors, two per idea");
+    assert.equal(noDashes("No dashes here - just a hyphen."), "No dashes here - just a hyphen.");
+  });
+
+  test("small talk gets a small answer", () => {
+    assert.match(ASK_SYSTEM, /A greeting or small talk/);
+    assert.match(ASK_SYSTEM, /never as a menu of everything/);
   });
 
   test("links are wrapped so Discord shows no preview", () => {

@@ -15,7 +15,7 @@ const FACTS = `About Elixpo
 
 Google Summer of Code 2027
 - Elixpo is applying to be a mentoring organisation for GSoC 2027. It has not been accepted; Google announces accepted organisations on 18 Feb 2027.
-- Google's timeline: organisation applications 18 Jan – 2 Feb 2027; accepted organisations announced 18 Feb; contributor applications 15–30 Mar.
+- Google's timeline: organisation applications 18 Jan to 2 Feb 2027; accepted organisations announced 18 Feb; contributor applications 15 to 30 Mar.
 - In 2027 Elixpo plans to mentor one contributor, with two mentors on every idea.
 - Ideas: ${SITE}/ideas/ · Contributor guide: ${SITE}/contributor-guide/ · Warm-ups: ${SITE}/warm-up/ · Proposal guide: ${SITE}/proposal/ · How we select: ${SITE}/selection/ · AI policy: ${SITE}/ai-policy/ · Timeline: ${SITE}/timeline/ · FAQ: ${SITE}/faq/ · Code of Conduct: ${SITE}/code-of-conduct/
 - Introduce yourself in the GSoC Introductions thread on GitHub Discussions (https://github.com/orgs/elixpo/discussions): mentors look there first.

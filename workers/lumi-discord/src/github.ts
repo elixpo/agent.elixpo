@@ -231,7 +231,7 @@ export async function run(env: Env, a: Action, who: string, t: Tier): Promise<Re
       return { done: `${a.append ? "Added to" : "Replaced"} the description of ${ref}`, url };
     }
     case "comment": {
-      const c = await gh(env, "POST", `${base}/comments`, { body: `${a.body}\n\n<sub>— ${neutralise(who)}, through Lumi on Discord</sub>` });
+      const c = await gh(env, "POST", `${base}/comments`, { body: `${a.body}\n\n<sub>From ${neutralise(who)}, through Lumi on Discord</sub>` });
       return { done: `Commented on ${ref}`, url: c.html_url || url };
     }
     case "add_labels":
