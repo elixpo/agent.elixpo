@@ -10,7 +10,7 @@
 
 import { plan } from "./ai.ts";
 import { digestAction } from "./digest.ts";
-import { THREAD_FOR, THREAD_TYPES, answerCard, bot } from "./discord.ts";
+import { THREAD_FOR, THREAD_TYPES, answerCard, bot, resolveMentions } from "./discord.ts";
 import { addFiles, fileBlocks, keepLines, readFiles, readThread } from "./sources.ts";
 import type { Env, Json } from "./env.ts";
 import { applyActions, tierFromRoles } from "./github.ts";
@@ -24,9 +24,10 @@ export function forLumi(msg: Json, me: string): boolean {
   return mentioned || replied;
 }
 
-/** The message without Lumi's mention, line breaks kept (pasted lists, specs and code keep their shape). */
+/** The message without Lumi's mention, with other @mentions resolved to names and line breaks kept. */
 export function requestText(msg: Json, me: string): string {
-  return keepLines(String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "").replace(/^[ \t]+/, ""));
+  const withoutMe = String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "");
+  return keepLines(resolveMentions(withoutMe, msg.mentions).replace(/^[ \t]+/, ""));
 }
 
 async function limited(env: Env, userId: string): Promise<boolean> {
