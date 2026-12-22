@@ -11,8 +11,8 @@ publish-news.yml, which calls this with the push range, so only posts *added* in
 published: editing an old post later never posts it again.
 
 Platforms (each is skipped, not failed, when its secrets are missing):
-  discord    LUMI_NEWS_WEBHOOK (the #announcements webhook). With DISCORD_BOT_TOKEN the message
-             is also published to servers that follow the channel.
+  discord    DISCORD_BOT_TOKEN: Lumi herself posts in #announcements (DISCORD_NEWS_CHANNEL to
+             override), laid out as news, then publishes it to servers that follow the channel.
   instagram  INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID (a Facebook-login token, so the Graph
              host is graph.facebook.com). The image is fetched by Meta from its raw GitHub URL.
   linkedin   LINKEDIN_ACCESS_TOKEN and LINKEDIN_ORG_ID; not built until the API access is approved.
@@ -25,10 +25,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -39,6 +41,8 @@ DISCORD_API = "https://discord.com/api/v10"
 PLATFORMS = ("discord", "instagram", "linkedin")
 DISCORD_LIMIT = 2000
 INSTAGRAM_LIMIT = 2200
+GUILD = "1582072918311960668"  # the Elixpo server
+ANNOUNCEMENTS = "1582073242032672790"  # #announcements
 UA = "elixpo-news-publisher (https://github.com/elixpo/agent.elixpo)"
 
 
@@ -94,40 +98,73 @@ def clip(text: str, limit: int) -> str:
 # Discord -------------------------------------------------------------------------------------
 
 
-def discord_text(caption: str) -> str:
-    """Hashtags read as noise on Discord; drop trailing hashtag lines and stop link previews."""
-    lines = caption.splitlines()
-    while lines and all(word.startswith("#") for word in lines[-1].split()):
-        lines.pop()
-    words = []
-    for word in "\n".join(lines).strip().split(" "):
-        words.append(f"<{word}>" if word.startswith(("http://", "https://")) and not word.startswith("<") else word)
-    return clip(" ".join(words), DISCORD_LIMIT)
+KICKER = {"announcement": "Release", "roundup": "This week at Elixpo", "pr": "Just merged", "greeting": "Greetings",
+          "ecosystem": "From the ecosystem", "evergreen": "Spotlight", "note": "From the team"}
+URL = re.compile(r"<?(https?://[^\s>]+)>?")
+SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'(])")
+
+
+def _day(iso: str) -> str:
+    try:
+        return date.fromisoformat(iso).strftime("%-d %b %Y")
+    except (TypeError, ValueError):
+        return ""
+
+
+def discord_news(post: Post) -> str:
+    """The caption laid out as a news post: headline, kicker line, lede, one sentence per line,
+    thanks on its own, then the links. Hashtags are dropped: they read as noise on Discord."""
+    meta = post.meta
+    title = (meta.get("direction") or {}).get("title") or post.folder.name
+    kind = meta.get("kind", "")
+    kicker = "Release" if kind == "announcement" and any("@v" in p for p in meta.get("prs") or []) \
+        else KICKER.get(kind, "News")
+    byline = " · ".join(x for x in ("Elixpo News", kicker, _day(meta.get("date", ""))) if x)
+
+    text = re.sub(r"(\s+#\w+)+\s*$", "", post.caption.strip())  # trailing hashtags
+    links = list(dict.fromkeys(URL.findall(text) + [s for s in meta.get("sources") or [] if s.startswith("http")]))
+    text = URL.sub("", text)
+    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if len(paragraphs) == 1:  # an old one-block caption: one sentence per line instead
+        paragraphs = [s.strip() for line in text.splitlines() for s in SENTENCE.split(line) if s.strip()]
+    paragraphs = [p for p in paragraphs if p not in ".!?"]
+    lede = paragraphs.pop(0) if len(paragraphs) > 1 and len(paragraphs[0]) <= 90 else ""
+    thanks = [p for p in paragraphs if re.match(r"(a )?(big |huge )?thank", p, re.I)]
+    body = [p for p in paragraphs if p not in thanks]
+
+    parts = [f"## {title}", f"-# {byline}", ""]
+    if lede:
+        parts += [f"*{lede}*", ""]
+    if body:
+        parts.append("\n\n".join(body))
+    if thanks:
+        parts += ["", *[f"🙌 {p}" for p in thanks]]
+    if links:
+        parts += ["", "**Read more:** " + " · ".join(f"<{url}>" for url in links[:3])]
+    return clip("\n".join(parts).strip(), DISCORD_LIMIT)
 
 
 def to_discord(post: Post, client: httpx.Client, env: dict) -> Result:
-    webhook = env.get("LUMI_NEWS_WEBHOOK")
-    if not webhook:
-        return Result("discord", "skipped", "LUMI_NEWS_WEBHOOK is not set")
-    payload = {"content": discord_text(post.caption), "allowed_mentions": {"parse": []},
+    """Posts as the Lumi bot itself (no webhook identity), then publishes to following servers."""
+    token = env.get("DISCORD_BOT_TOKEN")
+    if not token:
+        return Result("discord", "skipped", "DISCORD_BOT_TOKEN is not set")
+    channel = env.get("DISCORD_NEWS_CHANNEL") or ANNOUNCEMENTS
+    auth = {"Authorization": f"Bot {token}"}
+    payload = {"content": discord_news(post), "allowed_mentions": {"parse": []},
                "attachments": [{"id": 0, "filename": "image.jpg"}]}
     with post.image.open("rb") as image:
-        response = client.post(webhook, params={"wait": "true"},
+        response = client.post(f"{DISCORD_API}/channels/{channel}/messages", headers=auth,
                                data={"payload_json": json.dumps(payload)},
                                files={"files[0]": ("image.jpg", image, "image/jpeg")})
     if response.status_code >= 300:
-        return Result("discord", "failed", f"webhook {response.status_code}: {response.text[:200]}")
-    message = response.json()
-    channel, message_id = message.get("channel_id"), message.get("id")
-    link = f"https://discord.com/channels/{message.get('guild_id', '@me')}/{channel}/{message_id}"
-    detail = f"message {message_id}"
-    token = env.get("DISCORD_BOT_TOKEN")
-    if token and channel and message_id:
-        crossposted = client.post(f"{DISCORD_API}/channels/{channel}/messages/{message_id}/crosspost",
-                                  headers={"Authorization": f"Bot {token}"})
-        # Only announcement channels can publish; a plain text channel answers 400, which is fine.
-        detail += ", published to followers" if crossposted.status_code < 300 else \
-            f", not published to followers ({crossposted.status_code})"
+        return Result("discord", "failed", f"send {response.status_code}: {response.text[:200]}")
+    message_id = response.json().get("id")
+    link = f"https://discord.com/channels/{GUILD}/{channel}/{message_id}"
+    crossposted = client.post(f"{DISCORD_API}/channels/{channel}/messages/{message_id}/crosspost", headers=auth)
+    # Only announcement channels can publish; a plain text channel answers 400, which is fine.
+    detail = f"message {message_id}, " + ("published to followers" if crossposted.status_code < 300
+                                          else f"not published to followers ({crossposted.status_code})")
     return Result("discord", "posted", detail, link)
 
 
@@ -147,7 +184,7 @@ def to_instagram(post: Post, client: httpx.Client, env: dict, ref: str, *,
     token, user = env.get("INSTAGRAM_ACCESS_TOKEN"), env.get("INSTAGRAM_USER_ID")
     if not token or not user:
         return Result("instagram", "skipped", "INSTAGRAM_ACCESS_TOKEN or INSTAGRAM_USER_ID is not set")
-    caption = clip(post.caption, INSTAGRAM_LIMIT)
+    caption = clip(re.sub(r"[ \t]*https?://\S+", "", post.caption), INSTAGRAM_LIMIT)  # dead text there
     form = {"image_url": post.image_url(ref), "caption": caption, "access_token": token}
     container = client.post(f"{GRAPH}/{user}/media", data=form)
     if container.status_code >= 300:
@@ -173,9 +210,14 @@ def to_instagram(post: Post, client: httpx.Client, env: dict, ref: str, *,
     check = client.get(f"{GRAPH}/{media}", params={"fields": "permalink,caption", "access_token": token})
     info = check.json() if check.status_code < 300 else {}
     detail = f"media {media}"
-    if info and info.get("caption", "").strip() != caption.strip():
+    if info and _words(info.get("caption", "")) != _words(caption):
         detail += ", caption differs from caption.md"
     return Result("instagram", "posted", detail, info.get("permalink", ""))
+
+
+def _words(text: str) -> list[str]:
+    """Instagram trims spaces at line ends; compare words, not whitespace."""
+    return text.split()
 
 
 # LinkedIn ------------------------------------------------------------------------------------

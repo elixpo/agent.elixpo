@@ -706,20 +706,23 @@ img{{width:100%;border-radius:8px}}.err{{color:#DC3C32}}details{{margin:12px 0}}
 
 
 CAPTION_GUIDE = {
-    "pr": "Only state what the PR supports. Thank the contributor by handle; link the PR.",
-    "roundup": "A roundup: open with the week's totals, one short line per highlight, thank every "
-               "contributor of the highlights by handle, link github.com/elixpo. Only the totals given.",
-    "release": "A release announcement: what is new for users, in two or three short lines from the release "
-               "notes; how to get it if the notes say; thank contributors named in the notes; link the release.",
-    "issues": "Invite newcomers to contribute: list the starter issues briefly, say mentors and maintainers "
-              "help, link github.com/elixpo or the first issue. Warm, never pushy.",
-    "spotlight": "Introduce the project from its README: what it is, who it's for, how to try it or contribute. "
-                 "Link the repository. Only facts from the text.",
-    "season": "Two short warm sentences from the Elixpo team for the season. No news, no link needed.",
-    "greeting": "A greeting from the Elixpo team for the occasion: two or three warm sentences, no product "
-                "news, no link needed (for a birthday, link the person's page).",
-    "ecosystem": "News from a project Elixpo builds on: say what happened, credit the source by name, link it. "
-                 "Only what the source says; Elixpo appears only as people who use it.",
+    "pr": "Only state what the PR supports. Tell it as a small story and thank the contributor by name.",
+    "roundup": "A roundup of the week: open with a hello, then the week in a few friendly lines (the totals "
+               "given, then the two or three highlights people will care about), thanking the people behind them "
+               "by name. Only the totals given.",
+    "release": "A new version of an existing project (not a launch, unless the notes say it's the first "
+               "release): say what the project is for someone new to it, then the one or two changes "
+               "people will notice most, in everyday words, from the release notes. Thank the contributors named "
+               "in the notes, and give a first contribution a special mention.",
+    "issues": "Invite newcomers to contribute: say there are friendly starter tasks waiting, that mentors and "
+              "maintainers help, and that they're on our GitHub, elixpo. Warm, never pushy.",
+    "spotlight": "Introduce the project from its README as a story: what it is, who it's for and why it's nice, "
+                 "and how to try it or help. Only facts from the text.",
+    "season": "Two or three warm sentences from the Elixpo team for the season. No news.",
+    "greeting": "A greeting from the Elixpo team for the occasion: two or three warm sentences, no product news "
+                "(for a birthday, name the person).",
+    "ecosystem": "News from a project Elixpo builds on: say what happened and why it's nice, credit the source "
+                 "by name. Only what the source says; Elixpo appears only as people who use it.",
     "note": "A short informal note from the team.",
 }
 
@@ -735,6 +738,11 @@ def caption_prompt(news: dict | list[dict], theme: art.Theme, style: dict) -> tu
         "Avoid:", *[f"- {line}" for line in cap["avoid"]],
         f"Keep it under {cap['length']['instagram_max_chars']} characters, hashtags included.",
         "Thank people only, never bots (dependabot, renovate, github-actions, elixpoo).",
+        "Never use em dashes or en dashes; use commas, full stops or colons.",
+        "When the post text gives the project's own description, use it to say what the project is.",
+        "Name people by their GitHub username with no @ (\"thanks to ann on GitHub\"): on Instagram and "
+        "LinkedIn an @ tags whoever owns that name there, who may be a stranger. Say \"on GitHub\" once, "
+        "not after every name.",
         f"End with at most {cap['hashtags']['max']} hashtags, always including "
         f"{' '.join(cap['hashtags']['always'])}; optional: {' '.join(cap['hashtags']['optional'])}.",
         CAPTION_GUIDE[news["kind"]],
@@ -744,6 +752,39 @@ def caption_prompt(news: dict | list[dict], theme: art.Theme, style: dict) -> tu
     ])
     user = f"Occasion: {theme.greeting or theme.name} ({theme.kind}).\n\n{news['text']}"
     return system, user
+
+
+# A web address: Instagram shows it as dead text, so captions carry none (Discord adds the links).
+LINK = re.compile(r"https?://\S+|\bwww\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|ai|dev|app|co|in)(?:/\S*)?", re.I)
+
+EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+# An @ that would tag someone: not part of an email or URL (a@b.com, github.com/@x).
+HANDLE = re.compile(r"(?<![\w/.])@(?=[A-Za-z0-9])")
+
+
+def no_dashes(text: str) -> str:
+    """Em and en dashes read as machine-written: ranges become hyphens, the rest commas."""
+    text = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", text)
+    return re.sub(r"\s*[–—]\s*", ", ", text)
+
+
+def tidy_caption(text: str) -> str:
+    """Fixes small models keep making: dashes, "on GitHub" after every name, hashtags glued to the last line."""
+    text = no_dashes(text.strip())
+    first = text.find(" on GitHub")
+    if first != -1:
+        head, tail = text[: first + len(" on GitHub")], text[first + len(" on GitHub"):]
+        text = head + tail.replace(" on GitHub", "")
+    tags = re.search(r"(?:\s+#\w+)+\s*$", text)
+    if tags and "\n\n" in text:
+        text = text[: tags.start()].rstrip() + "\n\n" + " ".join(tags.group().split())
+    return text
+
+
+def strip_handles(text: str) -> str:
+    """Drop the @ from @handles, so a GitHub username never tags a stranger on Instagram or LinkedIn."""
+    return HANDLE.sub("", text)
 
 
 def lint_caption(text: str, style: dict) -> list[str]:
@@ -761,6 +802,10 @@ def lint_caption(text: str, style: dict) -> list[str]:
             problems.append(f"missing {tag}")
     if "!!" in text:
         problems.append("exclamation-mark chain")
+    if LINK.search(EMAIL.sub("", text)):
+        problems.append("has a link or web address; Instagram links aren't clickable, say where to find it in words")
+    if HANDLE.search(text):
+        problems.append("uses @handles; write GitHub usernames without @")
     bots = re.findall(r"@[\w-]+\[bot\]|@(?:dependabot|renovate|github-actions|elixpoo)\b", text, re.I)
     if bots:
         problems.append(f"thanks a bot ({', '.join(sorted(set(bots)))}); thank people only")
@@ -777,6 +822,10 @@ def write_caption(model: str, news: dict, theme: art.Theme, style: dict, timeout
         retry = f"{user}\n\nYour last caption:\n{text}\n\nProblems: {'; '.join(problems)}. Fix them."
         text, info = _chat(model, system, retry, timeout)
         problems = lint_caption(text, style)
+    if any(p.startswith("uses @handles") for p in problems):  # fixable without the model
+        text = strip_handles(text)
+        problems = lint_caption(text, style)
+    text = tidy_caption(text)
     return {"text": text, "problems": problems, "info": info, "system": system, "user": user,
             "seconds": round(time.monotonic() - started, 1)}
 
