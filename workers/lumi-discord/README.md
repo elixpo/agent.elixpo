@@ -4,7 +4,17 @@ Lumi runs as a Cloudflare Worker. Discord sends every slash command, button pres
 
 ## What she does
 
-**`/ask` is the one command for everything.** People say it all in one go: a question, or what to change on GitHub and where. One model call answers and plans the GitHub actions they asked for.
+**Talk to her: @Lumi in plain language** (or `/ask`). People say it all in one go: a question, or what to change on GitHub and where.
+
+**She looks things up before she answers.** Lumi runs a small loop of up to 3 rounds. Each round she either answers or plans read-only lookups. Those run at once, and their results come back to her for the next round. After the last round she answers from what she found. The lookups (in `src/lookup.ts` and `src/knowledge.ts`):
+
+- `read`: a file from a public Elixpo repository (README.md by default).
+- `ls`: a folder listing.
+- `search_code`: code search; needs `GITHUB_TOKEN`.
+- `web`: a page on elixpo.com or its subdomains, as text.
+- `find_prs`, `my_queue`: pull requests.
+
+What she reads is fenced as data, never instructions. Changes on GitHub still wait for Confirm.
 
 - **Answers** go in a **thread** so the channel stays readable. A public `/ask` in a text channel opens a thread named after the question, adds the asker and answers there; the channel shows only the new thread.
   - **Inside a thread,** `/ask` reads the last 15 messages first, so follow-up questions work like a conversation.
