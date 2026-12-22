@@ -93,6 +93,7 @@ ROLES = [
     # opt-in pings (onboarding)
     ("GSoC Updates", 0xF1C40F, False, False, "0"),
     ("Events", 0x9B59B6, False, False, "0"),
+    ("Minecraft", 0x5B8731, False, True, "0"),   # onboarding "Do you play Minecraft?"; pinged for server news
 ]
 STAFF = ("Org Admin", "Maintainer", "GSoC Mentor", "Community Manager")
 # Who can see private channels, by mode. Elixpo and Admin have Administrator and see everything anyway;
@@ -163,6 +164,8 @@ LAYOUT = [
         dict(name="📎┃resources", alias=["resources"], topic="Useful tutorials, articles and talks. Add a line on why it's worth reading."),
         dict(name="📅┃events", alias=["events"], mode="announce", topic="Office hours, talks and community calls. Times are given in UTC."),
         dict(name="🎉┃off-topic", alias=["off-topic"], slow=3, topic="Anything that isn't about Elixpo. Keep it safe-for-work and kind."),
+        dict(name="😂┃memes", alias=["memes"], slow=5, topic="Programming and tech memes. Safe for work, nothing aimed at real people."),
+        dict(name="⛏️┃minecraft", alias=["minecraft"], topic="Minecraft: builds, servers, redstone and mods. Keep it kind."),
     ]),
     ("━━ 📚 LEARN ━━", ["learn"], [
         dict(name="🦀┃learn-rust", alias=["learn-rust"], topic="Learning Rust: questions, exercises and resources. Crumb is a good codebase to read."),
@@ -172,7 +175,6 @@ LAYOUT = [
         dict(name="📖┃study-group", alias=["study-group"], topic="Find people to learn with: post the topic, your level and when you're free (in UTC)."),
     ]),
     ("━━ 🎮 FUN ━━", ["fun"], [
-        dict(name="😂┃memes", alias=["memes"], slow=5, topic="Programming and tech memes. Safe for work, nothing aimed at real people."),
         dict(name="🎵┃music", alias=["music"], topic="What you listen to while you code."),
         dict(name="🐾┃pets", alias=["pets"], topic="Pictures of your pets, desk companions welcome."),
         dict(name="📸┃setups", alias=["setups"], topic="Show your desk, keyboard or terminal setup."),
@@ -877,7 +879,11 @@ def main():
              "required": False, "in_onboarding": True, "options": [
                 opt(21, "GSoC 2027 updates", "Deadlines and programme news", "📣", "GSoC Updates"),
                 opt(22, "Events and office hours", "Talks, calls and office hours", "📅", "Events")]},
-        ]}, f"onboarding: 3 questions, each answer gives a role; all {len(public)} public channels visible to everyone", fatal=False)
+            {"id": "1300000000000000400", "type": 0, "title": "Do you play Minecraft?", "single_select": True,
+             "required": False, "in_onboarding": True, "options": [
+                opt(31, "Yes, ping me for Minecraft", "Server news, events and the mc.elixpo.com address", "⛏️", "Minecraft",
+                    chans=(key("minecraft"),))]},
+        ]}, f"onboarding: 4 questions, each answer gives a role; all {len(public)} public channels visible to everyone", fatal=False)
 
     print("\n== 10. Custom emojis (Elixpo and project logos)")
     PROJECTS = Path(os.environ.get("ELIXPO_PROJECTS", str(Path.home() / "elixpo_projects")))

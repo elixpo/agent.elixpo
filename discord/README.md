@@ -63,17 +63,10 @@ The access rules live in `ACCESS`:
 |---|---|
 | Elixpo, Org Admin (Administrator) | Everything, including INFRA, lumi-lab and Admin Lounge |
 | Maintainer, GSoC Mentor, Community Manager | Public channels, MODS and STAFF. The mentors channel is for GSoC Mentor and Org Admin only. |
-| Contributor, GSoC Applicant, Member, project roles, ping roles | Public channels |
+| Contributor, GSoC Applicant, Member, project roles, ping roles, Minecraft | Public channels |
 | Infra Bot | Can post in INFRA feeds |
 
-Onboarding asks three questions, and every answer gives a role. All public channels stay visible to everyone.
-
-### Not in the script yet (done by hand, December 2026)
-
-- A Minecraft role, a `#minecraft` channel in COMMUNITY, and the onboarding question "Do you play Minecraft?".
-- The live COMMUNITY order: general, dev-talk, help, suggestions, find-an-issue, review-requests, showcase, resources, events, off-topic, memes, minecraft.
-
-Add these to `ROLES`, the COMMUNITY list and the onboarding prompts before the next `FINAL=1` run. Otherwise that run deletes the Minecraft channel.
+Onboarding asks four questions: why you're here, which projects interest you, which updates should ping you, and whether you play Minecraft. Every answer gives a role. All public channels stay visible to everyone.
 
 ### A bot can't do these
 
