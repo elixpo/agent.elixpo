@@ -77,7 +77,7 @@ export function agentSystem(t: Tier): string {
   return `${ASK_SYSTEM}
 
 ACTIONS
-The request comes from ${who}. Besides answering, you can plan GitHub actions they ask for. They will see your plan and press Confirm before anything happens.
+The request comes from ${who}. Besides answering, you can plan GitHub actions they ask for. Planned actions run right away, with no confirmation step, so plan exactly what they asked for and nothing more.
 Tools you may use for this person:
 ${allowed.map((name) => `- ${TOOLS[name].help}`).join("\n")}
 
@@ -107,10 +107,12 @@ ${t === "member" ? "Changing existing issues or pull requests is for mentors and
 - At most 5 actions. "repo" is a repository name from the context, like "crumb.elixpo".
 - If something needed is missing (which repository, which number), ask for it in reply and plan nothing.
 - open_issue: title specific and at most 80 characters, no [Bug] prefix or emoji. Body in GitHub markdown, at most 2500 characters. Bug: "## What happens", "## Expected", plus "## Steps to reproduce" and "## Environment" only if they gave those facts. Feature: "## Problem", "## Proposal", "## Who it helps". Keep their facts, code, errors and links exactly; never invent details.
-- Comments and descriptions: write what they asked for, clearly and briefly.
+- Comments and descriptions: write what they asked for, clearly and briefly. When asked to improve a description, use edit_description with append false and write the full improved description, keeping every fact already there.
+- assign: login is a GitHub username. For the core team use their GitHub username from the roster. For anyone else, use the GitHub username they or the thread gave; a Discord mention, id or display name is not one. If you don't know it, plan no assign and ask for their GitHub username in your reply.
+- add_labels: use labels that exist in that repository (GitHub's usual ones: bug, enhancement, documentation, good first issue, help wanted). If one doesn't exist, Lumi says which labels do.
 
 Return JSON only: {"reply": "...", "actions": [{"tool": "...", ...}]}
-"reply" follows the answer rules above. When you plan actions, say in one or two sentences what you'll do.`;
+"reply" follows the answer rules above. When you plan actions, say in one short line what you're doing and don't claim it worked: Lumi adds what happened.`;
 }
 
 export interface Plan {
@@ -151,7 +153,7 @@ const NOTES_LIMIT = 9000;
 /**
  * Lumi's loop. Each round the model answers or plans: read-only lookups run at once and their results
  * go back to her for the next round; after ${ROUNDS} rounds she answers from what she has. GitHub
- * writes are collected along the way and still wait for Confirm; a digest request runs for the asker.
+ * writes are collected along the way and run once she answers; a digest request runs for the asker.
  */
 export async function plan(env: Env, request: string, t: Tier, history = "", askerId = ""): Promise<Plan> {
   const me = member(askerId);
