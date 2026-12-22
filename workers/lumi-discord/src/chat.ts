@@ -39,6 +39,18 @@ async function limited(env: Env, userId: string): Promise<boolean> {
   }
 }
 
+const TYPING_INTERVAL_MS = 8000;
+
+/** Sends the typing indicator now and every 8 seconds until the returned stop function is called. */
+export function keepTyping(env: Env, channel: string): () => void {
+  const ping = () => {
+    void bot(env, "POST", `/channels/${channel}/typing`).catch(() => undefined);
+  };
+  ping();
+  const id = setInterval(ping, TYPING_INTERVAL_MS);
+  return () => clearInterval(id);
+}
+
 export async function onMessage(env: Env, msg: Json, me: string): Promise<void> {
   if (!forLumi(msg, me) || !env.DISCORD_BOT_TOKEN) return;
   const text = requestText(msg, me);
@@ -71,13 +83,12 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
       // can't open a thread here: reply in place
     }
   }
-  await bot(env, "POST", `/channels/${target}/typing`).catch(() => undefined);
-
-  const thread = inThread ? await readThread(env, target, me, msg.id) : { history: "", sources: {} };
-  const files = await readFiles(msg.attachments);
-  const sources = addFiles({ ...thread.sources, this: text }, files);
-  const who = { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") };
+  const stopTyping = keepTyping(env, target);
   try {
+    const thread = inThread ? await readThread(env, target, me, msg.id) : { history: "", sources: {} };
+    const files = await readFiles(msg.attachments);
+    const sources = addFiles({ ...thread.sources, this: text }, files);
+    const who = { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") };
     const p = await plan(env, files.length ? `${request}\n\n${fileBlocks(files)}` : request, t, thread.history, who.id);
     // GitHub changes run straight away (no confirmation); the results go under her reply.
     const done = p.actions.length ? await applyActions(env, p.actions, t, who, sources) : [];
@@ -87,5 +98,7 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
     console.error("chat failed:", err);
     const reason = err instanceof UserError ? ` (${err.message})` : "";
     await reply({ content: `-# I tripped over some bamboo${reason}. Try again in a minute.` }, target, inPlace);
+  } finally {
+    stopTyping();
   }
 }
