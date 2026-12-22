@@ -7,7 +7,7 @@ import { ASK_SYSTEM, agentSystem, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
-import { hideLinkPreviews, linkChannels, noDashes } from "../src/ui.ts";
+import { hideLinkPreviews, linkChannels, noDashes, shortLines } from "../src/ui.ts";
 
 const hex = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes as ArrayBuffer).toString("hex");
 const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -145,7 +145,8 @@ describe("helpers", () => {
 
   test("small talk gets a small answer", () => {
     assert.match(ASK_SYSTEM, /A greeting or small talk/);
-    assert.match(ASK_SYSTEM, /never as a menu of everything/);
+assert.match(ASK_SYSTEM, /A greeting never mentions GSoC/);
+assert.match(ASK_SYSTEM, /a line break between sentences/);
   });
 
   test("links are wrapped so Discord shows no preview", () => {
@@ -341,3 +342,9 @@ describe("Ask Lumi on a message", () => {
     assert.equal(patched(calls).content, "That error means the build cache is stale.");
   });
 });
+
+// Long paragraphs become one sentence per line; lists and code stay as they are.
+assert.equal(shortLines("Wassup! I'm Lumi. What are you up to?"), "Wassup!\nI'm Lumi.\nWhat are you up to?");
+assert.equal(shortLines("- one. Two\n- three"), "- one. Two\n- three");
+assert.equal(shortLines("Run it.\n```\nx. Y\n```"), "Run it.\n```\nx. Y\n```");
+assert.equal(shortLines("See https://gsoc.elixpo.com/ideas/ for v1.2 details."), "See https://gsoc.elixpo.com/ideas/ for v1.2 details.");

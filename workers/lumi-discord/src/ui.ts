@@ -112,9 +112,18 @@ export function noDashes(text: string): string {
     .replace(/, ([.,!?;:])/g, "$1");
 }
 
+/** Puts each sentence of a long paragraph on its own line, so answers read as short lines. Lists and code are left alone. */
+export function shortLines(text: string): string {
+  if (text.includes("```")) return text;
+  return text
+    .split("\n")
+    .map((line) => (/^\s*([-*>#]|\d+\.)\s/.test(line) ? line : line.replace(/([.!?])\s+(?=[A-Z"'(*<])/g, "$1\n")))
+    .join("\n");
+}
+
 /** A plain-text answer: the question quoted on one line, then the answer, within Discord's 2000 characters. */
 export function plainAnswer(question: string, answer: string, note = ""): Json {
   const quote = question ? `> ${clip(question.replace(/\s+/g, " "), 200)}\n` : "";
   const tail = note ? `\n-# ${noDashes(note)}` : "";
-  return { content: quote + clip(hideLinkPreviews(linkChannels(noDashes(answer))), 2000 - quote.length - tail.length) + tail, embeds: [] };
+  return { content: quote + clip(hideLinkPreviews(linkChannels(shortLines(noDashes(answer)))), 2000 - quote.length - tail.length) + tail, embeds: [] };
 }
