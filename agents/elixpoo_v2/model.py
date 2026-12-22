@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from rtk.models import FunctionDef, Message, ToolDef
 
@@ -42,6 +43,14 @@ def _text(response) -> str:
     if not text:
         raise ValueError("model returned an empty response")
     return text
+
+
+def content_filtered(error: Exception) -> bool:
+    """True when the provider refused the text itself (e.g. Azure's content filter): treat it as UNSAFE."""
+    if not isinstance(error, httpx.HTTPStatusError):
+        return False
+    text = str(error).casefold()
+    return "content" in text and ("filter" in text or "management policy" in text)
 
 
 def _verdict(response) -> str:
@@ -137,7 +146,19 @@ async def review_pull(router, evidence: dict[str, Any]):
 
 
 async def safety_check(router, text: str) -> None:
-    response = await router.call(
+    try:
+        response = await _safety_call(router, text)
+    except httpx.HTTPStatusError as exc:
+        if content_filtered(exc):
+            raise ValueError("public response failed safety review (refused by the provider's content filter)") from exc
+        raise
+    verdict = (response.choices[0].message.content or "").strip().casefold()
+    if re.search(r"\bunsafe\b", verdict) or not re.search(r"\bsafe\b", verdict):
+        raise ValueError("public response failed safety review")
+
+
+async def _safety_call(router, text: str):
+    return await router.call(
         "safety",
         [
             Message(
@@ -153,6 +174,3 @@ async def safety_check(router, text: str) -> None:
         max_tokens=20,
         validate=_verdict,
     )
-    verdict = (response.choices[0].message.content or "").strip().casefold()
-    if re.search(r"\bunsafe\b", verdict) or not re.search(r"\bsafe\b", verdict):
-        raise ValueError("public response failed safety review")
