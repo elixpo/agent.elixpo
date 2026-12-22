@@ -379,7 +379,13 @@ export default {
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    if (request.method === "GET") return new Response("Lumi is running.", { status: 200 });
+    if (request.method === "GET") {
+      // /gateway connects Lumi's chat connection if needed and says whether it's up (no secrets in the answer).
+      if (new URL(request.url).pathname === "/gateway" && env.GATEWAY) {
+        return env.GATEWAY.get(env.GATEWAY.idFromName("lumi")).fetch("https://lumi.internal/status");
+      }
+      return new Response("Lumi is running.", { status: 200 });
+    }
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
     const body = await request.text();
     if (!(await verify(request, body, env.DISCORD_PUBLIC_KEY))) return new Response("Bad signature", { status: 401 });

@@ -38,8 +38,14 @@ export class LumiGateway {
 
   /** The cron (and anyone curious) calls this; it connects if needed and reports the state. */
   async fetch(_request: Request): Promise<Response> {
-    await this.ensure();
-    return new Response(this.ws ? "connected" : "not connected");
+    try {
+      await this.ensure();
+    } catch (err) {
+      await this.state.storage.put("error", `${new Date().toISOString()} ${(err as Error).message}`);
+    }
+    const error = (await this.state.storage.get("error")) as string | undefined;
+    const ready = this.me ? `, logged in as ${this.me}` : "";
+    return new Response(this.ws ? `connected${ready}` : `not connected${error ? `; last error: ${error}` : ""}`);
   }
 
   /** Heartbeats run on alarms, which also bring a dead connection back. */
@@ -89,12 +95,17 @@ export class LumiGateway {
     ws.addEventListener("message", (event: MessageEvent) => {
       this.frame(String(event.data)).catch(() => undefined);
     });
-    const lost = () => {
+    const lost = (event?: Event) => {
       if (this.ws === ws) this.ws = null;
+      const code = (event as CloseEvent | undefined)?.code;
+      if (code) {
+        // 4004: bad token, 4013/4014: intents not allowed (turn on Message Content Intent).
+        this.state.storage.put("error", `${new Date().toISOString()} closed ${code} ${(event as CloseEvent).reason || ""}`.trim()).catch(() => undefined);
+      }
       this.state.storage.setAlarm(Date.now() + 5_000).catch(() => undefined);
     };
     ws.addEventListener("close", lost);
-    ws.addEventListener("error", lost);
+    ws.addEventListener("error", () => lost());
   }
 
   async frame(raw: string): Promise<void> {
