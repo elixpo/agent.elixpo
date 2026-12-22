@@ -124,6 +124,61 @@ describe("onMessage", () => {
     await onMessage(ENV as never, message({ mentions: [] }), ME);
     assert.equal(calls.length, 0);
   });
+
+  test("keeps the typing indicator on every 8s while plan() runs and stops after reply or error", async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const calls: Call[] = [];
+    let finishPlan!: (ok: boolean) => void;
+    let planPending = new Promise<boolean>((resolve) => { finishPlan = resolve; });
+
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const call = { url: String(url), method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      if (call.url.includes("pollinations")) {
+        const ok = await planPending;
+        if (!ok) return new Response("boom", { status: 500 });
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: "Done.", actions: [] }) } }] });
+      }
+      if (call.url.endsWith("/threads")) return Response.json({ id: "555" });
+      if (call.url.endsWith("/typing")) return new Response(null, { status: 204 });
+      if (call.method === "GET" && /\/channels\/\w+$/.test(call.url)) return Response.json({ id: "c1", type: 0 });
+      return Response.json({ id: "x" });
+    });
+
+    const typingCount = () => calls.filter((c) => c.method === "POST" && c.url.endsWith("/channels/555/typing")).length;
+    const flush = () => new Promise((r) => setImmediate(r));
+
+    const run = onMessage(ENV as never, message(), ME);
+    for (let i = 0; i < 5; i++) await flush();
+    assert.equal(typingCount(), 1);
+
+    t.mock.timers.tick(8000);
+    assert.equal(typingCount(), 2);
+    t.mock.timers.tick(8000);
+    assert.equal(typingCount(), 3);
+
+    finishPlan(true);
+    await run;
+    assert.equal(posts(calls).length, 2);
+
+    t.mock.timers.tick(16000);
+    assert.equal(typingCount(), 3);
+
+    // Error path also stops the typing interval
+    calls.length = 0;
+    planPending = new Promise<boolean>((resolve) => { finishPlan = resolve; });
+    const failedRun = onMessage(ENV as never, message(), ME);
+    for (let i = 0; i < 5; i++) await flush();
+    assert.equal(typingCount(), 1);
+
+    t.mock.timers.tick(8000);
+    assert.equal(typingCount(), 2);
+
+    finishPlan(false);
+    await failedRun;
+    t.mock.timers.tick(16000);
+    assert.equal(typingCount(), 2);
+  });
 });
 
 /** A fake socket and storage for the Gateway. */
