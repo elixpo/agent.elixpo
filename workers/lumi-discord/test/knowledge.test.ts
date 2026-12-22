@@ -101,7 +101,8 @@ describe("the loop", () => {
     const p = await plan(ENV, "tell me everything", "admin");
     assert.equal(prompts.length, ROUNDS + 1);
     assert.match(prompts.at(-1)!, /Answer the request now/);
-    assert.equal(p.reply, "Here's what I found.");
+    assert.match(p.reply, /^Here's what I found\./);
+    assert.match(p.reply, /-# Sources: crumb\.elixpo\/README\.md <https:\/\/github\.com\/elixpo\/crumb\.elixpo\/blob\/HEAD\/README\.md>/);
     assert.deepEqual(p.actions, [write]);
   });
 });

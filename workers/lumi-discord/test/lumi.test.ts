@@ -2,8 +2,7 @@
 // fetch is mocked; no keys are needed. Run with `npm test`.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
-
-import { ASK_SYSTEM, agentSystem, parsePlan } from "../src/ai.ts";
+import { ASK_SYSTEM, agentSystem, formatSourcesLine, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { MOD_LOG, actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
@@ -386,3 +385,36 @@ assert.equal(shortLines("Wassup! I'm Lumi. What are you up to?"), "Wassup!\nI'm 
 assert.equal(shortLines("- one. Two\n- three"), "- one. Two\n- three");
 assert.equal(shortLines("Run it.\n```\nx. Y\n```"), "Run it.\n```\nx. Y\n```");
 assert.equal(shortLines("See https://gsoc.elixpo.com/ideas/ for v1.2 details."), "See https://gsoc.elixpo.com/ideas/ for v1.2 details.");
+
+describe("sources line", () => {
+  test("formats with Discord subtext prefix, angle brackets, deduplication, and cap of 4", () => {
+    assert.equal(formatSourcesLine([]), "");
+    const line = formatSourcesLine([
+      { label: "agent.elixpo/ai.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/src/ai.ts" },
+      { label: "agent.elixpo/ai.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/src/ai.ts" },
+      { label: "docs.elixpo.org", url: "https://docs.elixpo.org/guide" },
+      { label: "agent.elixpo/README.md", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/README.md" },
+      { label: "github.com", url: "https://github.com/elixpo" },
+      { label: "extra.example.com", url: "https://extra.example.com" },
+    ]);
+    assert.ok(line.startsWith("-# Sources: "));
+    assert.doesNotMatch(line, /^- Sources:/m);
+    assert.match(line, /<https:\/\/github\.com\/elixpo\/agent\.elixpo\/blob\/HEAD\/src\/ai\.ts>/);
+    assert.doesNotMatch(line, /extra\.example\.com/);
+  });
+
+  test("excludes failed and skipped read/web lookups from /ask reply", async () => {
+    const calls = mockNetwork({
+      reply: "Here is the answer.",
+      actions: [],
+      sources: [
+        { label: "missing.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/missing.ts", status: "error" },
+        { label: "skipped.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/skipped.ts", status: "skipped" },
+        { label: "ok.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/ok.ts", status: "ok" },
+      ],
+    });
+    await send(ask("check sources"));
+    const content = patched(calls).content as string;
+    assert.doesNotMatch(content, /missing\.ts|skipped\.ts/);
+  });
+});
