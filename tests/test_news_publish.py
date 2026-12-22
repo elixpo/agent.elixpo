@@ -39,12 +39,12 @@ def test_discord_posts_once_and_publishes_to_followers(tmp_path):
             return httpx.Response(200, json={})
         assert request.url.params["wait"] == "true"
         assert b'"parse": []' in request.content  # no pings
-        return httpx.Response(200, json={"id": "9", "channel_id": "5", "guild_id": "1"})
+        return httpx.Response(200, json={"id": "9", "channel_id": "5"})  # webhooks leave guild_id out
 
     env = {"LUMI_NEWS_WEBHOOK": "https://discord.test/hook", "DISCORD_BOT_TOKEN": "t"}
     result = pub.to_discord(post, _client(handler), env)
     assert result.status == "posted" and "published to followers" in result.detail
-    assert result.link == "https://discord.com/channels/1/5/9"
+    assert result.link == f"https://discord.com/channels/{pub.GUILD}/5/9"
     assert len(calls) == 2 and calls[1].headers["Authorization"] == "Bot t"
 
 
@@ -65,7 +65,9 @@ def test_instagram_waits_for_the_container_then_publishes(tmp_path, monkeypatch)
         if path.endswith("/media_publish"):
             return httpx.Response(200, json={"id": "m1"})
         if path.endswith("/m1"):
-            return httpx.Response(200, json={"permalink": "https://instagram.com/p/x", "caption": post.caption})
+            # Instagram trims spaces at line ends; that is not a changed caption.
+            return httpx.Response(200, json={"permalink": "https://instagram.com/p/x",
+                                             "caption": post.caption.replace("thing.\n", "thing.  \n")})
         return httpx.Response(404)
 
     env = {"INSTAGRAM_ACCESS_TOKEN": "tok", "INSTAGRAM_USER_ID": "123"}

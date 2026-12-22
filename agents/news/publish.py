@@ -39,6 +39,7 @@ DISCORD_API = "https://discord.com/api/v10"
 PLATFORMS = ("discord", "instagram", "linkedin")
 DISCORD_LIMIT = 2000
 INSTAGRAM_LIMIT = 2200
+GUILD = "1582072918311960668"  # the Elixpo server; webhook replies leave guild_id out
 UA = "elixpo-news-publisher (https://github.com/elixpo/agent.elixpo)"
 
 
@@ -119,7 +120,7 @@ def to_discord(post: Post, client: httpx.Client, env: dict) -> Result:
         return Result("discord", "failed", f"webhook {response.status_code}: {response.text[:200]}")
     message = response.json()
     channel, message_id = message.get("channel_id"), message.get("id")
-    link = f"https://discord.com/channels/{message.get('guild_id', '@me')}/{channel}/{message_id}"
+    link = f"https://discord.com/channels/{message.get('guild_id') or GUILD}/{channel}/{message_id}"
     detail = f"message {message_id}"
     token = env.get("DISCORD_BOT_TOKEN")
     if token and channel and message_id:
@@ -173,9 +174,14 @@ def to_instagram(post: Post, client: httpx.Client, env: dict, ref: str, *,
     check = client.get(f"{GRAPH}/{media}", params={"fields": "permalink,caption", "access_token": token})
     info = check.json() if check.status_code < 300 else {}
     detail = f"media {media}"
-    if info and info.get("caption", "").strip() != caption.strip():
+    if info and _words(info.get("caption", "")) != _words(caption):
         detail += ", caption differs from caption.md"
     return Result("instagram", "posted", detail, info.get("permalink", ""))
+
+
+def _words(text: str) -> list[str]:
+    """Instagram trims spaces at line ends; compare words, not whitespace."""
+    return text.split()
 
 
 # LinkedIn ------------------------------------------------------------------------------------
