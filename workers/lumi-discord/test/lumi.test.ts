@@ -206,6 +206,23 @@ describe("/ask", () => {
     assert.match(patched(calls).embeds[0].description, /isn't set up yet/);
   });
 
+  test("hides raw upstream model errors from Discord and logs them", async () => {
+    const calls: Call[] = [];
+    const logged: unknown[][] = [];
+    mock.method(console, "error", (...args: unknown[]) => { logged.push(args); });
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const call = { url: String(url), method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      if (call.url.includes("pollinations")) return new Response("upstream failure", { status: 502 });
+      return new Response(null, { status: 204 });
+    });
+    await send(ask("hi"));
+    const desc = patched(calls).embeds[0].description;
+    assert.match(desc, /I couldn't do that just now\./);
+    assert.doesNotMatch(desc, /502|text model/);
+    assert.equal(logged.length, 1);
+  });
+
   test("slows down people who ask too fast", async () => {
     const calls = mockNetwork();
     const reply = await send(ask("hi"), { ...ENV, LIMITER: { limit: async () => ({ success: false }) } });

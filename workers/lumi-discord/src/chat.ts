@@ -13,7 +13,7 @@ import { digestAction } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, check, tierFromRoles } from "./github.ts";
-import { NO_PINGS, clip } from "./ui.ts";
+import { NO_PINGS, UserError, clip } from "./ui.ts";
 
 /** True when the message is for Lumi: it mentions her or replies to her, in a server, from a person. */
 export function forLumi(msg: Json, me: string): boolean {
@@ -83,7 +83,9 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
     const outcome = p.digest ? await digestAction(env, p.digest.do, { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") }, channel, p.digest.github) : "";
     await reply(answerCard([p.reply, outcome].filter(Boolean).join("\n"), refused), target, inPlace);
   } catch (err) {
-    await reply({ content: `-# I tripped over some bamboo (${(err as Error).message}). Try again in a minute.` }, target, inPlace);
+    console.error("chat failed:", err);
+    const reason = err instanceof UserError ? ` (${err.message})` : "";
+    await reply({ content: `-# I tripped over some bamboo${reason}. Try again in a minute.` }, target, inPlace);
     return;
   }
   if (planned.length) {

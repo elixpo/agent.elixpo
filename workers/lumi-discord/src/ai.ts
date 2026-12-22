@@ -10,13 +10,13 @@ import type { Env, Json } from "./env.ts";
 import { TOOLS, type Tier, toolsFor } from "./github.ts";
 import { LOOKUPS, MAX_LOOKUPS, checkLookup, isLookup, runLookup } from "./lookup.ts";
 import { member } from "./team.ts";
-import { COLOR, UA, card, clip, plainAnswer } from "./ui.ts";
+import { COLOR, UA, UserError, card, clip, plainAnswer } from "./ui.ts";
 
 const API = "https://gen.pollinations.ai/v1/chat/completions";
 export const DEFAULT_MODEL = "openai/gpt-5.4-nano";
 
 export async function chat(env: Env, system: string, user: string, json = false): Promise<string> {
-  if (!env.POLLINATIONS_KEY) throw new Error("the text model isn't set up yet");
+  if (!env.POLLINATIONS_KEY) throw new UserError("the text model isn't set up yet");
   const res = await fetch(API, {
     method: "POST",
     headers: { authorization: `Bearer ${env.POLLINATIONS_KEY}`, "content-type": "application/json", "user-agent": UA },

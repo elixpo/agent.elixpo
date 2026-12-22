@@ -19,7 +19,7 @@ import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistor
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, type Tier, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
-import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
+import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, UserError, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 export { ago, buttons, card } from "./ui.ts";
@@ -285,7 +285,8 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
       await patchOriginal(appId, token, answer);
     }
   } catch (err) {
-    await patchOriginal(appId, token, errorReply((err as Error).message));
+    console.error("ask failed:", err);
+    await patchOriginal(appId, token, errorReply(err));
     return;
   }
   if (planned.length) await postFollowUp(appId, token, confirmMessage(planned, thread || (THREAD_TYPES.includes(channel.type) ? String(channel.id) : "")));
@@ -307,7 +308,8 @@ async function confirm(env: Env, appId: string, token: string, raws: Json[], t: 
       done.push({ text: r.done, url: r.url });
       await audit(env, who, t, r.done, r.url);
     } catch (err) {
-      lines.push(`⚠️ ${(err as Error).message}`);
+      console.error("confirm action failed:", err);
+      lines.push(`⚠️ ${err instanceof UserError ? err.message : "couldn't finish that on GitHub right now"}`);
     }
   }
   const ok = done.length === raws.length;
@@ -349,7 +351,8 @@ async function followUp(appId: string, token: string, make: () => Promise<Json>)
   try {
     body = await make();
   } catch (err) {
-    body = errorReply((err as Error).message);
+    console.error("followUp failed:", err);
+    body = errorReply(err);
   }
   await patchOriginal(appId, token, body);
 }

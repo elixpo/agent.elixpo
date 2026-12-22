@@ -119,6 +119,33 @@ describe("onMessage", () => {
     await onMessage(ENV as never, message({ mentions: [] }), ME);
     assert.equal(calls.length, 0);
   });
+
+  test("hides raw upstream errors behind the bamboo message and logs them", async () => {
+    const calls: Call[] = [];
+    const logged: unknown[][] = [];
+    mock.method(console, "error", (...args: unknown[]) => { logged.push(args); });
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const call = { url: String(url), method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      if (call.url.includes("pollinations")) return new Response("bad gateway", { status: 502 });
+      if (call.method === "GET" && /\/channels\/\w+$/.test(call.url)) return Response.json({ id: "c1", type: 11 });
+      if (call.url.endsWith("/typing")) return new Response(null, { status: 204 });
+      return Response.json({ id: "x" });
+    });
+    await onMessage(ENV as never, message(), ME);
+    const [answer] = posts(calls);
+    assert.equal(answer.body.content, "-# I tripped over some bamboo. Try again in a minute.");
+    assert.doesNotMatch(answer.body.content, /502|text model/);
+    assert.equal(logged.length, 1);
+  });
+
+  test("shows the reason for a UserError in the bamboo message", async () => {
+    const calls = mockNetwork(11);
+    mock.method(console, "error", () => {});
+    await onMessage({ ...ENV, POLLINATIONS_KEY: undefined } as never, message(), ME);
+    const [answer] = posts(calls);
+    assert.equal(answer.body.content, "-# I tripped over some bamboo (the text model isn't set up yet). Try again in a minute.");
+  });
 });
 
 /** A fake socket and storage for the Gateway. */
