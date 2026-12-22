@@ -7,6 +7,7 @@ import { agentSystem, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
+import { linkChannels } from "../src/ui.ts";
 
 const hex = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes as ArrayBuffer).toString("hex");
 const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -121,6 +122,11 @@ describe("helpers", () => {
     assert.equal(msg.flags, 64);
     assert.deepEqual(actionsFrom(msg), [{ tool: "open_issue", repo: "crumb.elixpo", title: "Crash", body: "It crashes." }]);
   });
+  test("channel names become links, URL fragments and issue numbers don't", () => {
+    assert.equal(linkChannels("Ask in #help or #find-an-issue."), "Ask in <#1582073220029354195> or <#1582132335657361438>.");
+    assert.equal(linkChannels("See https://x.test/a#help and crumb#12 and #nope"), "See https://x.test/a#help and crumb#12 and #nope");
+  });
+
   test("the context never claims GSoC acceptance", () => {
     assert.match(CONTEXT, /applying to be a mentoring organisation/);
     assert.match(CONTEXT, /crumb\.elixpo/);
@@ -135,7 +141,8 @@ describe("/ask", () => {
     assert.equal(model.body.model, "openai/gpt-5.4-nano");
     assert.deepEqual(model.body.response_format, { type: "json_object" });
     assert.match(model.body.messages[0].content, /ELIXPO CONTEXT/);
-    assert.equal(patched(calls).embeds[0].description, "Start with the contributor guide.");
+    assert.equal(patched(calls).content, "> How do I start?\nStart with the contributor guide.");
+    assert.deepEqual(patched(calls).embeds, []);
     assert.equal(followUps(calls).length, 0);
     assert.equal(github(calls).length, 0);
   });
@@ -161,7 +168,7 @@ describe("/ask", () => {
   test("a member asking to rename someone's PR is refused before any confirmation", async () => {
     const calls = mockNetwork({ reply: "Renaming it.", actions: [{ tool: "set_title", repo: "crumb.elixpo", number: 4, title: "Mine now" }] });
     await send(ask("rename crumb.elixpo#4 to Mine now"));
-    assert.match(patched(calls).embeds[0].description, /Only mentors and admins/);
+    assert.match(patched(calls).content, /-# Only mentors and admins/);
     assert.equal(followUps(calls).length, 0);
   });
 
@@ -232,6 +239,6 @@ describe("Ask Lumi on a message", () => {
       data: { type: 3, name: "Ask Lumi", target_id: "m1", resolved: { messages: { m1: { content: "cargo: error E0463", author: { username: "bob" } } } } },
     });
     assert.deepEqual(reply, { type: 5, data: { flags: 64 } });
-    assert.equal(patched(calls).embeds[0].description, "That error means the build cache is stale.");
+    assert.equal(patched(calls).content, "That error means the build cache is stale.");
   });
 });

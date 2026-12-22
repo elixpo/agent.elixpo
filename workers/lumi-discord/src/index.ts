@@ -17,7 +17,7 @@ import { aboutReply, plan } from "./ai.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, type Tier, actionEmbed, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
-import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, notice } from "./ui.ts";
+import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, notice, plainAnswer } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 export { ago, buttons, card } from "./ui.ts";
@@ -227,17 +227,9 @@ export function helpReply(staff = false): Json {
 
 // ── /ask ─────────────────────────────────────────────────────────────────────
 
-/** The answer card, plus a note on anything Lumi refused to plan. */
+/** The answer as plain text, plus a small note on anything Lumi refused to plan. */
 export function answerCard(question: string, reply: string, refused: string[]): Json {
-  const note = refused.length ? `\n\n-# ${[...new Set(refused)].join(" ")}` : "";
-  return {
-    embeds: [card({
-      title: `💬 ${clip(question.replace(/\s+/g, " "), 200)}`,
-      description: clip((reply || "Done thinking, but I have nothing to add.") + note, 4096),
-      color: COLOR.lumi,
-      footer: "Lumi answers from Elixpo's docs and can be wrong",
-    })],
-  };
+  return plainAnswer(question, reply || "Done thinking, but I have nothing to add.", [...new Set(refused)].join(" "));
 }
 
 /** The private confirmation: one card per action and Confirm / Cancel. Discord allows 6000 characters in all. */

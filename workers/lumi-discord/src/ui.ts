@@ -77,3 +77,26 @@ export function errorReply(message: string): Json {
     })],
   };
 }
+
+// Channels Lumi may mention; "#help" in an answer becomes a clickable link to the channel.
+export const CHANNELS: Record<string, string> = {
+  rules: "1582073214232825856", general: "1582073215323480118", suggestions: "1582073218187919551",
+  help: "1582073220029354195", showcase: "1582073233962705009", announcements: "1582073242032672790",
+  "pr-updates": "1582074561527152831", welcome: "1582075848482361548", introductions: "1582122803207999628",
+  "gsoc-2027": "1582122808815656990", "warm-up-help": "1582122812238467143", "proposal-tips": "1582122815589584926",
+  crumb: "1582122824825311252", lixblogs: "1582122831402238193", lixsketch: "1582122834426073088",
+  falera: "1582122837865406547", "important-links": "1582124117706936481", "review-requests": "1582124152448491571",
+  "gsoc-ideas": "1582132223862116472", "find-an-issue": "1582132335657361438", events: "1582132361120841748",
+  "bot-commands": "1582132434487746731", "dev-talk": "1582287572162453545",
+};
+
+/** Turns "#help" into a channel link, leaving URL fragments and issue numbers alone. */
+export const linkChannels = (text: string) =>
+  text.replace(/(?<![\w/])#([a-z0-9-]+)(?![\w-])/g, (all, name: string) => (CHANNELS[name] ? `<#${CHANNELS[name]}>` : all));
+
+/** A plain-text answer: the question quoted on one line, then the answer, within Discord's 2000 characters. */
+export function plainAnswer(question: string, answer: string, note = ""): Json {
+  const quote = question ? `> ${clip(question.replace(/\s+/g, " "), 200)}\n` : "";
+  const tail = note ? `\n-# ${note}` : "";
+  return { content: quote + clip(linkChannels(answer), 2000 - quote.length - tail.length) + tail, embeds: [] };
+}

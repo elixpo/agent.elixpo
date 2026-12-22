@@ -7,7 +7,7 @@
 import { CONTEXT } from "./context.ts";
 import type { Env, Json } from "./env.ts";
 import { TOOLS, type Tier, toolsFor } from "./github.ts";
-import { COLOR, UA, card, clip } from "./ui.ts";
+import { COLOR, UA, card, clip, plainAnswer } from "./ui.ts";
 
 const API = "https://gen.pollinations.ai/v1/chat/completions";
 export const DEFAULT_MODEL = "openai/gpt-5.4-nano";
@@ -53,15 +53,7 @@ export async function aboutReply(env: Env, message: Json): Promise<Json> {
   }
   const author = message?.author?.username ? ` by ${message.author.username}` : "";
   const prompt = `A member wants help with this Discord message${author}. Answer it, or explain it in the context of Elixpo.\n\n<<<\n${clip(content, 1500)}\n>>>`;
-  const answer = await chat(env, ASK_SYSTEM, prompt);
-  return {
-    embeds: [card({
-      title: `💬 About: ${clip(content.replace(/\s+/g, " "), 120)}`,
-      description: answer,
-      color: COLOR.lumi,
-      footer: "Only you can see this · Lumi can be wrong",
-    })],
-  };
+  return plainAnswer("", await chat(env, ASK_SYSTEM, prompt));
 }
 
 export function agentSystem(t: Tier): string {
