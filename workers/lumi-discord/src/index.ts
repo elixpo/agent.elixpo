@@ -1,91 +1,32 @@
 /**
  * Lumi: Elixpo's Discord bot, as an HTTP interactions endpoint on Cloudflare Workers.
  *
- * Discord POSTs each slash command here. Lumi verifies the Ed25519 signature,
- * answers read-only commands from public data (status.elixpo.com, GitHub, the
- * GSoC site) and never changes anything. Feeds (#status, #pr-updates) are
- * posted separately through channel webhooks.
+ * Discord POSTs every slash command, message command, button press and form here; Lumi verifies
+ * the Ed25519 signature and answers. Nothing stays running, so it costs nothing while idle.
+ *
+ * - Reads: /status, /warmups, /changelog, /ideas, /links, /help (public data only).
+ * - Answers: /ask and "Ask Lumi" on a message, with one small text model and a fixed Elixpo context.
+ * - Acts on GitHub, by role: anyone can open an issue with /issue (Lumi drafts it, they confirm);
+ *   mentors and admins can edit issues and pull requests with /gh. Every action goes to #mod-log.
+ * Feeds (#status, #pr-updates, #announcements) are posted separately through channel webhooks.
  */
 
-interface Env {
-  DISCORD_PUBLIC_KEY: string;
-  GITHUB_TOKEN?: string; // optional: raises the GitHub rate limit; needs no scopes
-  GITHUB_ORG: string;
-  STATUS_FEED: string;
-  GSOC_SITE: string;
-}
+import { aboutReply, askReply, draftIssue } from "./ai.ts";
+import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
+import type { Env, Json } from "./env.ts";
+import { asker, audit, canEdit, createIssue, gh, staffAction, tier } from "./github.ts";
+import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, notice } from "./ui.ts";
 
-type Json = Record<string, any>;
+export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
+export { ago, buttons, card } from "./ui.ts";
+export type { Env } from "./env.ts";
 
-const UA = "elixpo-lumi (+https://github.com/elixpo/agent.elixpo)";
-const GREEN = 0x0b623c;
-const NO_PINGS = { parse: [] as string[] };
-
-// Repos the /changelog and /warmups commands accept (public repos only).
-export const PROJECTS: Record<string, string> = {
-  crumb: "crumb.elixpo",
-  lixblogs: "blogs.elixpo",
-  lixsketch: "sketch.elixpo",
-  falera: "falera",
-  accounts: "accounts.elixpo",
-  mails: "mails.elixpo",
-  elixpo: "elixpo",
-  agent: "agent.elixpo",
-  status: "status.elixpo",
-  gsoc: "gsoc",
-};
-
-// From elixpo/gsoc content/ideas/*.md (slug, title, project).
-export const IDEAS: [string, string, string][] = [
-  ["oreo-badge-simulator", "Falera Simulator: FaleraOS and its CLI without a badge", "Falera"],
-  ["falera-update-trust", "FaleraOS update trust: signed OTA and App Store", "Falera"],
-  ["crumb-sandbox", "Crumb Sandbox: one policy for everything an agent runs", "Crumb"],
-  ["crumb-connector-contract", "Crumb connector contract and offline conformance kit", "Crumb"],
-  ["lixblogs-read-access-policy", "LixBlogs Access Policy: one read rule for every route", "LixBlogs"],
-  ["lixsketch-agent-editing", "LixSketch collaborative agent editing", "LixSketch"],
-  ["accessible-lixsketch-canvas", "Accessible LixSketch canvas", "LixSketch"],
-  ["lixblogs-markdown-converter", "LixBlogs Markdown converter: one round trip for every path", "LixBlogs"],
-];
-
-// Mentors per idea, from each idea's frontmatter on gsoc.elixpo.com (hours, difficulty, primary / backup).
-export const IDEA_FACTS: Record<string, [number, string, string]> = {
-  "oreo-badge-simulator": [175, "Intermediate", "Ayushman / Vivek"],
-  "falera-update-trust": [175, "Hard", "Ayushman / Divyanshu"],
-  "crumb-sandbox": [350, "Hard", "Ayushman / Vivek"],
-  "crumb-connector-contract": [175, "Hard", "Vivek / Ayushman"],
-  "lixblogs-read-access-policy": [350, "Hard", "Vivek / Divyanshu"],
-  "lixsketch-agent-editing": [175, "Intermediate", "Ayushman / Divyanshu"],
-  "accessible-lixsketch-canvas": [175, "Intermediate", "Divyanshu / Vivek"],
-  "lixblogs-markdown-converter": [90, "Intermediate", "Divyanshu / Souvik"],
-};
-
-const BRAND = "https://elixpo.com/brand/icons";
-const ELIXPO_ICON = `${BRAND}/elixpo.com.webp`;
-
-// Look of each project: logo, colour and emoji. Keys match PROJECTS.
-export const LOOK: Record<string, { icon: string; color: number; emoji: string; name: string }> = {
-  crumb: { icon: "https://crumb.elixpo.com/icon-512.png", color: 0xb7410e, emoji: "🦀", name: "Crumb" },
-  lixblogs: { icon: `${BRAND}/blogs.elixpo.webp`, color: 0x6b5bd2, emoji: "✍️", name: "LixBlogs" },
-  lixsketch: { icon: `${BRAND}/sketch.elixpo.webp`, color: 0xe91e8c, emoji: "🎨", name: "LixSketch" },
-  falera: { icon: `${BRAND}/oreo.elixpo.webp`, color: 0x2d9cdb, emoji: "🐼", name: "Falera" },
-  accounts: { icon: `${BRAND}/accounts.elixpo.webp`, color: 0x0b623c, emoji: "🔐", name: "Accounts" },
-  mails: { icon: `${BRAND}/mail.elixpo.webp`, color: 0x0b623c, emoji: "✉️", name: "Mails" },
-  elixpo: { icon: ELIXPO_ICON, color: 0x0b623c, emoji: "🏠", name: "Elixpo" },
-  agent: { icon: `${BRAND}/agent.elixpo.webp`, color: 0x0b623c, emoji: "🤖", name: "Elixpoo" },
-  status: { icon: `${BRAND}/admin.elixpo.webp`, color: 0x0b623c, emoji: "📡", name: "Status" },
-  gsoc: { icon: "https://gsoc.elixpo.com/icon-512.png", color: 0x0b623c, emoji: "🌱", name: "GSoC site" },
-};
-
-const COLOR = { brand: 0x0b623c, ok: 0x2ea043, warn: 0xd9a21b, down: 0xda3633, info: 0x4f7bd9 };
 const HEALTH: Record<string, [string, string]> = {
   operational: ["🟢", "Operational"],
   degraded: ["🟡", "Degraded"],
   outage: ["🔴", "Down"],
   idle: ["⚪", "No traffic"],
 };
-
-/** Discord renders <t:…:R> as "2 days ago" in each reader's own time zone. */
-export const ago = (iso: string) => `<t:${Math.floor(Date.parse(iso) / 1000)}:R>`;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -120,50 +61,24 @@ async function getJson(url: string, env: Env, github = false): Promise<any> {
   return res.json();
 }
 
-function option(data: Json, name: string): string | undefined {
-  return (data.options || []).find((o: Json) => o.name === name)?.value;
+/** An option of a slash command, or of its subcommand. */
+function option(data: Json, name: string): any {
+  const opts: Json[] = data.options || [];
+  const sub = opts.find((o) => o.type === 1);
+  return (sub ? sub.options || [] : opts).find((o: Json) => o.name === name)?.value;
 }
 
-interface Card {
-  title: string;
-  description?: string;
-  url?: string;
-  color?: number;
-  thumbnail?: string;
-  fields?: Json[];
-  footer?: string;
-}
-
-/** One consistent card: Elixpo as the author, a coloured edge, optional logo, fields and a timestamp. */
-export function card(c: Card): Json {
-  return {
-    author: { name: "Elixpo", icon_url: ELIXPO_ICON },
-    title: c.title.slice(0, 256),
-    url: c.url,
-    description: c.description?.slice(0, 4096),
-    color: c.color ?? COLOR.brand,
-    thumbnail: c.thumbnail ? { url: c.thumbnail } : undefined,
-    fields: (c.fields || []).slice(0, 25),
-    footer: { text: c.footer || "Elixpo", icon_url: ELIXPO_ICON },
-    timestamp: new Date().toISOString(),
-  };
-}
-
-/** A row of link buttons (up to five per row). */
-export function buttons(...links: [string, string, string?][]): Json[] {
-  const rows: Json[] = [];
-  for (let i = 0; i < links.length; i += 5) {
-    rows.push({
-      type: 1,
-      components: links.slice(i, i + 5).map(([label, url, emoji]) => ({
-        type: 2, style: 5, label, url, ...(emoji ? { emoji: { name: emoji } } : {}),
-      })),
-    });
+/** A text field of a submitted form. */
+export function field(data: Json, id: string): string {
+  for (const row of data.components || []) {
+    for (const c of row.components || (row.component ? [row.component] : [])) {
+      if (c.custom_id === id) return String(c.value ?? "");
+    }
   }
-  return rows;
+  return "";
 }
 
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+// ── Read-only replies ─────────────────────────────────────────────────────────
 
 export async function statusReply(env: Env): Promise<Json> {
   const data = await getJson(env.STATUS_FEED, env);
@@ -210,7 +125,7 @@ export async function warmupsReply(env: Env, project?: string): Promise<Json> {
       thumbnail: look?.icon,
       description: items.length
         ? `**${data.total_count}** open and unassigned${data.total_count > items.length ? `; the ${items.length} newest are below` : ""}.\nComment on the issue before you start, so two people don't take the same one.`
-        : "No open, unassigned warm-ups right now. Ask in the warm-up channel and a mentor will point you to one.",
+        : "No open, unassigned warm-ups right now. Ask in #warm-up-help and a mentor will point you to one.",
       fields, footer: "From GitHub · label: warm-up, no assignee",
     })],
     components: buttons(["See them all on GitHub", search, "🔎"], ["Contributor guide", `${env.GSOC_SITE}/contributor-guide/`, "🧭"]),
@@ -287,27 +202,79 @@ export function linksReply(env: Env): Json {
   };
 }
 
-export function helpReply(): Json {
-  const cmds: [string, string][] = [
-    ["/status", "Health and 24-hour uptime of every Elixpo service."],
-    ["/warmups [project]", "Open, unassigned warm-up issues, newest first."],
-    ["/changelog <project>", "The latest merged pull requests in a project."],
-    ["/ideas", "Elixpo's GSoC 2027 project ideas, with hours, level and mentors."],
-    ["/links", "Buttons for every Elixpo link you need."],
+export function helpReply(staff = false): Json {
+  const groups: [string, string[]][] = [
+    ["💬 Ask", [
+      "`/ask <question>` anything about Elixpo, its projects or GSoC 2027",
+      "Right-click a message → **Apps → Ask Lumi** to get it explained (only you see the answer)",
+    ]],
+    ["🔎 Explore", [
+      "`/status` health of every Elixpo service",
+      "`/changelog <project>` what was merged lately",
+      "`/ideas` the GSoC 2027 ideas, hours and mentors",
+      "`/links` every link in one place",
+    ]],
+    ["🧩 Contribute", [
+      "`/warmups [project]` open, unassigned warm-up issues",
+      "`/issue <project>` describe a bug or idea; Lumi turns it into a clear GitHub issue and opens it once you confirm",
+    ]],
   ];
+  if (staff) {
+    groups.push(["🛡️ Mentors and admins", [
+      "`/gh title|describe|comment|label|assign|close|reopen` change any issue or pull request; each action is logged in #mod-log",
+    ]]);
+  }
   return {
     embeds: [card({
-      title: "👋 Hi from Elixpo",
-      description: "Elixpo's server assistant. It only reads public data and never changes anything.",
+      title: "👋 Hi, I'm Lumi",
+      description: "Elixpo's panda on Discord. I answer questions, look things up, and open GitHub issues for you.",
+      color: COLOR.lumi,
       thumbnail: ELIXPO_ICON,
-      fields: cmds.map(([name, value]) => ({ name, value })),
+      fields: groups.map(([name, lines]) => ({ name, value: lines.join("\n") })),
+      footer: "Only you can see this",
     })],
-    flags: 64,
+    flags: EPHEMERAL,
   };
 }
 
-function errorReply(message: string): Json {
-  return { embeds: [card({ title: "Something went wrong", color: COLOR.down, description: `I couldn't fetch that just now (${message}). Try again in a minute.` })] };
+// ── Issues ─────────────────────────────────────────────────────────────────────
+
+export function issueModal(project: string): Json {
+  const name = LOOK[project]?.name ?? PROJECTS[project];
+  return {
+    custom_id: `issue:${project}`,
+    title: clip(`New issue for ${name}`, 45),
+    components: [
+      { type: 1, components: [{ type: 4, custom_id: "title", label: "Title (optional, Lumi can write one)", style: 1, max_length: 100, required: false, placeholder: "Login button does nothing on Firefox" }] },
+      { type: 1, components: [{ type: 4, custom_id: "details", label: "What's the problem or idea?", style: 2, min_length: 20, max_length: 3000, required: true, placeholder: "What you did, what happened, what you expected. Paste errors and links." }] },
+    ],
+  };
+}
+
+const KIND: Record<string, string> = { bug: "🐞 Bug", feature: "✨ Feature", docs: "📚 Docs", question: "❓ Question" };
+
+export async function issuePreview(env: Env, project: string, title: string, details: string): Promise<Json> {
+  const repo = PROJECTS[project];
+  const draft = await draftIssue(env, repo, title, details);
+  return {
+    embeds: [card({
+      title: draft.title, description: draft.body, color: COLOR.lumi,
+      footer: `Draft for ${env.GITHUB_ORG}/${repo} · ${KIND[draft.kind] ?? draft.kind} · only you can see this`,
+    })],
+    components: actions(["Open the issue", `issue-ok:${project}`, 3, "✅"], ["Cancel", "issue-no", 2]),
+  };
+}
+
+// ── Discord plumbing ───────────────────────────────────────────────────────────
+
+const hook = (appId: string, token: string) => `https://discord.com/api/v10/webhooks/${appId}/${token}`;
+
+async function patchOriginal(appId: string, token: string, body: Json): Promise<void> {
+  await fetch(`${hook(appId, token)}/messages/@original`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "user-agent": UA },
+    body: JSON.stringify({ allowed_mentions: NO_PINGS, ...body }),
+  });
 }
 
 async function followUp(appId: string, token: string, make: () => Promise<Json>): Promise<void> {
@@ -317,12 +284,33 @@ async function followUp(appId: string, token: string, make: () => Promise<Json>)
   } catch (err) {
     body = errorReply((err as Error).message);
   }
-  await fetch(`https://discord.com/api/v10/webhooks/${appId}/${token}/messages/@original`, {
-    method: "PATCH",
+  await patchOriginal(appId, token, body);
+}
+
+async function postFollowUp(appId: string, token: string, body: Json): Promise<void> {
+  await fetch(hook(appId, token), {
+    method: "POST",
     headers: { "content-type": "application/json", "user-agent": UA },
     body: JSON.stringify({ allowed_mentions: NO_PINGS, ...body }),
   });
 }
+
+/** Per-person limit on the commands that call the text model or GitHub. No binding, no limit. */
+async function tooFast(env: Env, userId: string): Promise<boolean> {
+  if (!env.LIMITER) return false;
+  try {
+    return !(await env.LIMITER.limit({ key: userId })).success;
+  } catch {
+    return false;
+  }
+}
+
+const SLOW_DOWN = notice("One moment", "You're going a little fast. Try again in a minute.", COLOR.warn);
+const STAFF_ONLY = notice(
+  "Mentors and admins only",
+  "Only mentors and admins can change existing issues and pull requests through Lumi. You can open a new issue with `/issue`.",
+  COLOR.warn,
+);
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -333,18 +321,81 @@ export default {
 
     const interaction = JSON.parse(body) as Json;
     if (interaction.type === 1) return json({ type: 1 }); // PING
-    if (interaction.type !== 2) return json({ type: 4, data: { content: "Unsupported interaction.", flags: 64 } });
 
     const data = interaction.data || {};
+    const appId = interaction.application_id, token = interaction.token;
+    const who = asker(interaction);
     const reply = (content: Json) => json({ type: 4, data: { allowed_mentions: NO_PINGS, ...content } });
-    const deferred = (make: () => Promise<Json>) => {
-      ctx.waitUntil(followUp(interaction.application_id, interaction.token, make));
-      return json({ type: 5 }); // "Lumi is thinking…"
+    const deferred = (make: () => Promise<Json>, privately = false) => {
+      ctx.waitUntil(followUp(appId, token, make));
+      return json(privately ? { type: 5, data: { flags: EPHEMERAL } } : { type: 5 }); // "Lumi is thinking…"
     };
+
+    // Buttons on the issue preview.
+    if (interaction.type === 3) {
+      const id = String(data.custom_id || "");
+      if (id === "issue-no") return json({ type: 7, data: { embeds: [card({ title: "Cancelled", description: "Nothing was opened.", color: COLOR.warn })], components: [] } });
+      if (id.startsWith("issue-ok:")) {
+        const project = id.slice("issue-ok:".length);
+        const repo = PROJECTS[project];
+        const draft = interaction.message?.embeds?.[0];
+        if (!repo || !draft?.title) return reply(notice("That draft has expired", "Run `/issue` again.", COLOR.warn));
+        ctx.waitUntil((async () => {
+          try {
+            const issue = await createIssue(env, repo, draft.title, draft.description || "", who.name);
+            await patchOriginal(appId, token, {
+              embeds: [card({ title: `✅ Opened ${repo}#${issue.number}`, url: issue.html_url, description: `**${draft.title}**\nThanks! Maintainers will triage it there.`, color: COLOR.ok })],
+              components: buttons(["Open on GitHub", issue.html_url, "🐙"]),
+            });
+            await postFollowUp(appId, token, {
+              content: `📝 <@${who.id}> opened **${repo}#${issue.number}**: [${clip(draft.title, 150)}](<${issue.html_url}>)`,
+            });
+            await audit(env, who, tier(interaction.member, env), `Opened ${repo}#${issue.number}`, issue.html_url);
+          } catch (err) {
+            await patchOriginal(appId, token, { ...errorReply((err as Error).message), components: [] });
+          }
+        })());
+        // Remove the buttons at once, so a second click can't open the issue twice.
+        return json({ type: 7, data: { embeds: [{ ...draft, footer: { text: "Opening the issue…" } }], components: [] } });
+      }
+      return reply(notice("That button has expired", "Run the command again.", COLOR.warn));
+    }
+
+    // Submitted forms.
+    if (interaction.type === 5) {
+      const id = String(data.custom_id || "");
+      if (id.startsWith("issue:")) {
+        const project = id.slice("issue:".length);
+        if (!PROJECTS[project]) return reply(notice("Unknown project", "Pick one from the list.", COLOR.down));
+        return deferred(() => issuePreview(env, project, field(data, "title").trim(), field(data, "details").trim()), true);
+      }
+      if (id.startsWith("gh-describe:")) {
+        const t = tier(interaction.member, env);
+        if (!canEdit(t)) return reply(STAFF_ONLY);
+        const [, project, num] = id.split(":");
+        const repo = PROJECTS[project];
+        if (!repo) return reply(notice("Unknown project", "Pick one from the list.", COLOR.down));
+        return deferred(async () => {
+          const result = await staffAction(env, "describe", repo, Number(num), { text: field(data, "body") }, who.name);
+          await audit(env, who, t, result.done, result.url);
+          return { embeds: [card({ title: `✅ ${result.done}`, url: result.url, color: COLOR.ok })], components: buttons(["Open on GitHub", result.url, "🐙"]) };
+        }, true);
+      }
+      return reply(notice("That form has expired", "Run the command again.", COLOR.warn));
+    }
+
+    if (interaction.type !== 2) return reply(notice("Unsupported", "I don't know how to handle that yet.", COLOR.warn));
+
+    // Message command: right-click → Apps → Ask Lumi.
+    if (data.type === 3) {
+      if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
+      const message = data.resolved?.messages?.[data.target_id];
+      return deferred(() => aboutReply(env, message), true);
+    }
 
     switch (data.name) {
       case "help":
-        return reply(helpReply());
+        return reply(helpReply(canEdit(tier(interaction.member, env))));
       case "ideas":
         return reply(ideasReply(env));
       case "links":
@@ -355,6 +406,51 @@ export default {
         return deferred(() => warmupsReply(env, option(data, "project")));
       case "changelog":
         return deferred(() => changelogReply(env, option(data, "project") || "crumb"));
+      case "ask": {
+        const question = String(option(data, "question") || "").trim();
+        if (!question) return reply(notice("Ask me something", "Try `/ask how do I start contributing?`"));
+        if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
+        return deferred(() => askReply(env, question), Boolean(option(data, "private")));
+      }
+      case "issue": {
+        const project = String(option(data, "project") || "");
+        if (!PROJECTS[project]) return reply(notice("Unknown project", "Pick one from the list.", COLOR.down));
+        if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
+        return json({ type: 9, data: issueModal(project) });
+      }
+      case "gh": {
+        const t = tier(interaction.member, env);
+        if (!canEdit(t)) return reply(STAFF_ONLY);
+        const sub = (data.options || [])[0]?.name as string;
+        const project = String(option(data, "project") || "");
+        const repo = PROJECTS[project];
+        const number = Number(option(data, "number"));
+        if (!repo || !Number.isInteger(number) || number < 1) return reply(notice("Check the target", "Pick a project and an issue or PR number.", COLOR.down));
+        if (sub === "describe") {
+          // Open a form pre-filled with the current description (left empty if GitHub is slow).
+          let current = "";
+          try {
+            const issue = await Promise.race([
+              gh(env, "GET", `/repos/${env.GITHUB_ORG}/${repo}/issues/${number}`),
+              new Promise<never>((_, no) => setTimeout(() => no(new Error("slow")), 1500)),
+            ]);
+            current = String(issue.body || "");
+          } catch {
+            current = "";
+          }
+          return json({ type: 9, data: {
+            custom_id: `gh-describe:${project}:${number}`,
+            title: clip(`Description of ${repo}#${number}`, 45),
+            components: [{ type: 1, components: [{ type: 4, custom_id: "body", label: "Description (replaces the current one)", style: 2, max_length: 4000, required: false, value: clip(current, 4000) }] }],
+          } });
+        }
+        const opts = { text: option(data, "text"), labels: option(data, "labels"), action: option(data, "action"), reason: option(data, "reason"), login: option(data, "login") };
+        return deferred(async () => {
+          const result = await staffAction(env, sub, repo, number, opts, who.name);
+          await audit(env, who, t, result.done, result.url);
+          return { embeds: [card({ title: `✅ ${clip(result.done, 250)}`, url: result.url, color: COLOR.ok })], components: buttons(["Open on GitHub", result.url, "🐙"]) };
+        }, true);
+      }
       default:
         return reply({ ...helpReply(), content: "I don't know that command yet. Here's what I can do:" });
     }

@@ -6,10 +6,16 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   // Served at https://lumi-discord.<account>.workers.dev. A custom domain (lumi.elixpo.com) can be added later.
-  // Public values. Secrets (set once with `wrangler secret put`): DISCORD_PUBLIC_KEY, optional GITHUB_TOKEN.
+  // Public values. Secrets (set once with `wrangler secret put`): DISCORD_PUBLIC_KEY, and optionally GITHUB_TOKEN (read),
+  // GITHUB_WRITE_TOKEN, POLLINATIONS_KEY and AUDIT_WEBHOOK. A feature whose secret is missing says so instead of failing.
   "vars": {
     "GITHUB_ORG": "elixpo",
     "STATUS_FEED": "https://status.elixpo.com/api/status",
-    "GSOC_SITE": "https://gsoc.elixpo.com"
-  }
+    "GSOC_SITE": "https://gsoc.elixpo.com",
+    // Roles that may use /gh besides Administrators: Maintainer, GSoC Mentor.
+    "STAFF_ROLE_IDS": "1582283234836881511,1582122776075182201",
+    "TEXT_MODEL": "openai/gpt-5.4-nano"
+  },
+  // Each person may call /ask, "Ask Lumi" and /issue 5 times a minute (free Workers rate limiting).
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }]
 }
