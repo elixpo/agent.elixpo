@@ -18,6 +18,7 @@ import { DIGEST_CRON, digestAction, runDigests } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
+import { BOT_NAMES, enabledBots } from "./gateway.ts";
 import { type Tier, actionsFrom, applyActions, asker, audit, canEdit, check, run, tier } from "./github.ts";
 import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
 
@@ -366,25 +367,42 @@ async function tooFast(env: Env, userId: string): Promise<boolean> {
   }
 }
 
+/** One line per bot. A bot that is switched off is reported without waking its Durable Object. */
+export async function gatewayStatus(env: Env): Promise<string[]> {
+  const gateway = env.GATEWAY;
+  const on = enabledBots(env);
+  return Promise.all(BOT_NAMES.map(async (bot) => {
+    if (!gateway || !on.includes(bot)) return `${bot}: off`;
+    try {
+      return await (await gateway.get(gateway.idFromName(bot)).fetch(`https://lumi.internal/status?bot=${bot}`)).text();
+    } catch (err) {
+      return `${bot}: unreachable (${(err as Error).message})`;
+    }
+  }));
+}
+
 const SLOW_DOWN = notice("One moment", "You're going a little fast. Try again in a minute.", COLOR.warn);
 
 export default {
-  /** Every minute: make sure the Gateway connection (for @mentions and replies) is up. Each morning: the PR digests. */
+  /** Every minute: make sure each bot's Gateway connection (Lumi's @mentions and replies, the Crumb bot) is up. Each morning: the PR digests. */
   async scheduled(event: { cron?: string }, env: Env, ctx: ExecutionContext): Promise<void> {
     if (event?.cron === DIGEST_CRON) {
       if (env.DIGEST && env.DISCORD_BOT_TOKEN) ctx.waitUntil(runDigests(env));
       return;
     }
-    if (!env.GATEWAY || !env.DISCORD_BOT_TOKEN) return;
-    const stub = env.GATEWAY.get(env.GATEWAY.idFromName("lumi"));
-    ctx.waitUntil(stub.fetch("https://lumi.internal/ensure").then(() => undefined, () => undefined));
+    const gateway = env.GATEWAY;
+    if (!gateway) return;
+    for (const bot of enabledBots(env)) {
+      const stub = gateway.get(gateway.idFromName(bot));
+      ctx.waitUntil(stub.fetch(`https://lumi.internal/ensure?bot=${bot}`).then(() => undefined, () => undefined));
+    }
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === "GET") {
-      // /gateway connects Lumi's chat connection if needed and says whether it's up (no secrets in the answer).
+      // /gateway connects each bot's connection if needed and says, one line per bot, whether it's up (no secrets in the answer).
       if (new URL(request.url).pathname === "/gateway" && env.GATEWAY) {
-        return env.GATEWAY.get(env.GATEWAY.idFromName("lumi")).fetch("https://lumi.internal/status");
+        return new Response((await gatewayStatus(env)).join("\n"));
       }
       return new Response("Lumi is running.", { status: 200 });
     }
