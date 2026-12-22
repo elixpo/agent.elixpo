@@ -100,6 +100,7 @@ def clip(text: str, limit: int) -> str:
 
 KICKER = {"announcement": "Release", "roundup": "This week at Elixpo", "pr": "Just merged", "greeting": "Greetings",
           "ecosystem": "From the ecosystem", "evergreen": "Spotlight", "note": "From the team"}
+NEWS_COLOUR = 0x3DDC97  # Lumi's green, the bar down the side of the card
 URL = re.compile(r"<?(https?://[^\s>]+)>?")
 SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'(])")
 
@@ -111,18 +112,22 @@ def _day(iso: str) -> str:
         return ""
 
 
-def discord_news(post: Post) -> str:
-    """The caption laid out as a news post: headline, kicker line, lede, one sentence per line,
-    thanks on its own, then the links. Hashtags are dropped: they read as noise on Discord."""
+def news_parts(post: Post) -> dict:
+    """The caption split for a news layout: headline, kicker line, lede, body paragraphs, thanks, links.
+    Hashtags are dropped: they read as noise on Discord."""
     meta = post.meta
     title = (meta.get("direction") or {}).get("title") or post.folder.name
     kind = meta.get("kind", "")
-    kicker = "Release" if kind == "announcement" and any("@v" in p for p in meta.get("prs") or []) \
-        else KICKER.get(kind, "News")
+    refs = meta.get("prs") or []
+    if kind == "announcement":
+        kicker = "Release" if any("@" in r for r in refs) else "Just merged"
+    else:
+        kicker = KICKER.get(kind, "News")
     byline = " · ".join(x for x in ("Elixpo News", kicker, _day(meta.get("date", ""))) if x)
 
     text = re.sub(r"(\s+#\w+)+\s*$", "", post.caption.strip())  # trailing hashtags
     links = list(dict.fromkeys(URL.findall(text) + [s for s in meta.get("sources") or [] if s.startswith("http")]))
+    links += [f"https://github.com/{r.replace('#', '/pull/')}" for r in refs if "#" in r and not links]
     text = URL.sub("", text)
     paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
     if len(paragraphs) == 1:  # an old one-block caption: one sentence per line instead
@@ -131,17 +136,33 @@ def discord_news(post: Post) -> str:
     lede = paragraphs.pop(0) if len(paragraphs) > 1 and len(paragraphs[0]) <= 90 else ""
     thanks = [p for p in paragraphs if re.match(r"(a )?(big |huge )?thank", p, re.I)]
     body = [p for p in paragraphs if p not in thanks]
+    return {"title": title, "byline": byline, "lede": lede, "body": body, "thanks": thanks, "links": links[:3]}
 
-    parts = [f"## {title}", f"-# {byline}", ""]
-    if lede:
-        parts += [f"*{lede}*", ""]
-    if body:
-        parts.append("\n\n".join(body))
-    if thanks:
-        parts += ["", *[f"🙌 {p}" for p in thanks]]
-    if links:
-        parts += ["", "**Read more:** " + " · ".join(f"<{url}>" for url in links[:3])]
-    return clip("\n".join(parts).strip(), DISCORD_LIMIT)
+
+def discord_card(post: Post) -> dict:
+    """A newspaper card: the photo first (masthead above it), then the story in a block below,
+    both under Lumi's colour bar so they read as one piece."""
+    parts = news_parts(post)
+    story = []
+    if parts["lede"]:
+        story.append(f"*{parts['lede']}*")
+    story += parts["body"]
+    story += [f"🙌 {p}" for p in parts["thanks"]]
+    if parts["links"]:
+        story.append("**Read more:** " + " · ".join(f"<{url}>" for url in parts["links"]))
+    photo = {"color": NEWS_COLOUR, "author": {"name": f"📰 {parts['byline']}"},
+             "image": {"url": "attachment://image.jpg"}}
+    article = {"color": NEWS_COLOUR, "title": clip(parts["title"], 256),
+               "description": clip("\n\n".join(story), 4096),
+               "footer": {"text": "Elixpo · Built in the Open"}}
+    if parts["links"]:
+        article["url"] = parts["links"][0]
+    try:
+        article["timestamp"] = date.fromisoformat(post.meta.get("date", "")).isoformat() + "T09:00:00+05:30"
+    except (TypeError, ValueError):
+        pass
+    return {"content": "", "embeds": [photo, article], "allowed_mentions": {"parse": []},
+            "attachments": [{"id": 0, "filename": "image.jpg"}]}
 
 
 def to_discord(post: Post, client: httpx.Client, env: dict) -> Result:
@@ -151,8 +172,7 @@ def to_discord(post: Post, client: httpx.Client, env: dict) -> Result:
         return Result("discord", "skipped", "DISCORD_BOT_TOKEN is not set")
     channel = env.get("DISCORD_NEWS_CHANNEL") or ANNOUNCEMENTS
     auth = {"Authorization": f"Bot {token}"}
-    payload = {"content": discord_news(post), "allowed_mentions": {"parse": []},
-               "attachments": [{"id": 0, "filename": "image.jpg"}]}
+    payload = discord_card(post)
     with post.image.open("rb") as image:
         response = client.post(f"{DISCORD_API}/channels/{channel}/messages", headers=auth,
                                data={"payload_json": json.dumps(payload)},

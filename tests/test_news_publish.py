@@ -19,24 +19,41 @@ def _client(handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_discord_news_layout(tmp_path):
+def test_discord_card_puts_the_photo_first_then_the_story(tmp_path):
     post = _post(tmp_path, "Hey all, Merry Christmas in advance! ☕\n\nThis week Crumb got cosier. It reads better.\n\n"
                            "A big thank you to ann on GitHub.\n\n#Elixpo #OpenSource")
     post.meta.update({"kind": "announcement", "date": "2026-12-22", "prs": ["elixpo/crumb.elixpo@v1.9.0"],
                       "direction": {"title": "Crumb v1.9.0"},
                       "sources": ["https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0"]})
-    assert pub.discord_news(post) == (
-        "## Crumb v1.9.0\n-# Elixpo News · Release · 22 Dec 2026\n\n*Hey all, Merry Christmas in advance! ☕*\n\n"
-        "This week Crumb got cosier. It reads better.\n\n🙌 A big thank you to ann on GitHub.\n\n"
+    card = pub.discord_card(post)
+    photo, article = card["embeds"]
+    assert card["content"] == "" and card["allowed_mentions"] == {"parse": []}
+    assert photo["image"]["url"] == "attachment://image.jpg"
+    assert photo["author"]["name"] == "📰 Elixpo News · Release · 22 Dec 2026"
+    assert article["title"] == "Crumb v1.9.0"
+    assert article["url"] == "https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0"
+    assert article["description"] == (
+        "*Hey all, Merry Christmas in advance! ☕*\n\nThis week Crumb got cosier. It reads better.\n\n"
+        "🙌 A big thank you to ann on GitHub.\n\n"
         "**Read more:** <https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0>")
+    assert photo["color"] == article["color"]
 
 
-def test_discord_news_splits_an_old_one_block_caption(tmp_path):
+def test_a_merged_pr_is_not_called_a_release(tmp_path):
+    post = _post(tmp_path, "Hey all.\n\nElixpoo got a check-up.")
+    post.meta.update({"kind": "announcement", "date": "2026-12-22", "prs": ["elixpo/agent.elixpo#86"]})
+    parts = pub.news_parts(post)
+    assert parts["byline"] == "Elixpo News · Just merged · 22 Dec 2026"
+    assert parts["links"] == ["https://github.com/elixpo/agent.elixpo/pull/86"]
+
+
+def test_an_old_one_block_caption_is_split_into_lines(tmp_path):
     post = _post(tmp_path, "Snow and shipping. ☕\nCrumb adds a panel. It is faster. Thanks to ann. "
                            "https://example.com/x #Elixpo")
-    text = pub.discord_news(post)
-    assert "*Snow and shipping. ☕*\n\nCrumb adds a panel.\n\nIt is faster.\n\n🙌 Thanks to ann." in text
-    assert text.endswith("**Read more:** <https://example.com/x>")
+    parts = pub.news_parts(post)
+    assert parts["lede"] == "Snow and shipping. ☕"
+    assert parts["body"] == ["Crumb adds a panel.", "It is faster."]
+    assert parts["thanks"] == ["Thanks to ann."] and parts["links"] == ["https://example.com/x"]
 
 
 def test_missing_secrets_skip_every_platform(tmp_path):
