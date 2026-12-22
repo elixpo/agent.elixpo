@@ -257,3 +257,18 @@ def test_web_dressing_comes_from_the_festive_calendar():
     assert art.web_dressing(christmas, date(2026, 12, 30), calendar) == ""  # window over
     assert art.web_dressing(art.Theme("gsoc", "GSoC", "festival"), date(2027, 1, 18), calendar) == ""  # web: false
     assert art.web_dressing(christmas, date(2026, 12, 22), {**calendar, "override": "none"}) == ""
+
+
+def test_festive_look_comes_from_the_engine():
+    christmas = art.festive_look("christmas")
+    assert "gently falling snow" in christmas and "a string of lights along the top" in christmas
+    assert not any("Lumi" in part for part in christmas)  # Lumi only joins themes with lumi: true
+    assert any("Lumi" in part for part in art.festive_look("birthday"))
+
+
+def test_image_lettering_has_no_dashes():
+    from agents.news.trial import _undash
+
+    out = _undash({"title": "Merry Christmas", "subtitle": "Dressed up 18 Dec\u201328 Dec\u2014come look.",
+                   "notes": ["18\u201328 Dec"]})
+    assert out["subtitle"] == "Dressed up 18 Dec-28 Dec, come look." and out["notes"] == ["18-28 Dec"]

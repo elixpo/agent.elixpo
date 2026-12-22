@@ -437,13 +437,13 @@ def direct(model: str, news: str | dict, theme: art.Theme, style: dict, timeout:
         problems = check_direction(direction, theme, style, kind) if direction else ["not JSON"]
         meta["attempts"].append({"raw": text, "problems": problems, **info})
         if not problems:
-            return {**direction, **meta}
+            return {**_undash(direction), **meta}
         user += (f"\n\nYour last answer: {text}\nProblems: {'; '.join(problems)}. "
                  "Fix them; count the characters before answering.")
     if last:
         fixed = salvage(last, theme, style, kind)
         print(f"director answer trimmed to fit: {'; '.join(meta['attempts'][-1]['problems'])}", file=sys.stderr)
-        return {**fixed, "salvaged": True, **meta}
+        return {**_undash(fixed), "salvaged": True, **meta}
     print("director gave no usable answer; using the default activity", file=sys.stderr)
     return {"activity": art.DEFAULT_ACTIVITY, "project": None, "scene": "", "title": theme.greeting or theme.name,
             "subtitle": "", "notes": [], **meta}
@@ -781,10 +781,22 @@ HANDLE = re.compile(r"(?<![\w/.])@(?=[A-Za-z0-9])")
 def no_dashes(text: str) -> str:
     """Em and en dashes read as machine-written: ranges become hyphens, the rest commas."""
     text = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", text)
+    text = re.sub(r"(?<=\w)–(?=\w)", "-", text)  # an unspaced en dash is a range: "18 Dec–28 Dec"
     return re.sub(r"\s*[–—]\s*", ", ", text)
 
 
 HELLO = re.compile(r"\A((?:Hey|Hi|Hello)\b[^\n]*?[.!?](?:\s*[^\w\s]+)?)[ \t]+(?=(?:This|Today|Last|Over)\b)")
+
+
+def _undash(direction: dict) -> dict:
+    """The lettering on the image follows the caption rule too: no em or en dashes."""
+    out = dict(direction)
+    for key in ("title", "subtitle"):
+        if isinstance(out.get(key), str):
+            out[key] = no_dashes(out[key])
+    if isinstance(out.get("notes"), list):
+        out["notes"] = [no_dashes(n) if isinstance(n, str) else n for n in out["notes"]]
+    return out
 
 
 def tidy_caption(text: str) -> str:
