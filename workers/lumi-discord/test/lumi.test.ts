@@ -59,6 +59,13 @@ function mockNetwork(model: unknown = { reply: "Start with the contributor guide
     }
     if (call.url.endsWith("/messages/@original")) return Response.json({ id: "m1", channel_id: "c1" });
     if (call.url.endsWith("/threads")) return Response.json({ id: "555" });
+    if (call.url.includes("/messages?limit=")) {
+      return Response.json([
+        { content: "It still fails after the update", author: { id: "42", username: "ada" } },
+        { content: "Try clearing the cache, little bamboo sprout.", author: { id: "app", bot: true } },
+      ]);
+    }
+    if (call.method === "PUT" || call.method === "DELETE") return new Response(null, { status: 204 });
     if (call.url.startsWith("https://discord.com/api/v10/channels/")) return Response.json({ id: "x" });
     return new Response(null, { status: 204 });
   });
@@ -149,7 +156,7 @@ describe("/ask", () => {
     assert.equal(model.body.model, "openai/gpt-5.4-nano");
     assert.deepEqual(model.body.response_format, { type: "json_object" });
     assert.match(model.body.messages[0].content, /ELIXPO CONTEXT/);
-    assert.equal(patched(calls).content, "> How do I start?\nStart with the contributor guide.");
+    assert.equal(patched(calls).content, "Start with the contributor guide.");
     assert.deepEqual(patched(calls).embeds, []);
     assert.equal(followUps(calls).length, 0);
     assert.equal(github(calls).length, 0);
@@ -199,15 +206,45 @@ describe("threads", () => {
   const inChannel = (q: string, m: object = MEMBER, channelType = 0) => ({ ...ask(q, m), guild_id: "g", channel: { id: "c1", type: channelType } });
   const channelPosts = (calls: Call[]) => calls.filter((c) => c.url.startsWith("https://discord.com/api/v10/channels/"));
 
-  test("a public /ask leaves the question in the channel and answers in a thread", async () => {
+  test("a public /ask opens a thread straight away and leaves nothing else in the channel", async () => {
     const calls = mockNetwork({ reply: "Bamboo first, then https://gsoc.elixpo.com/contributor-guide/", actions: [] });
     await send(inChannel("how do I start?"), BOT);
-    assert.match(patched(calls).content, /^> how do I start\?\n-# 🧵/);
-    const [made, answer] = channelPosts(calls);
-    assert.equal(made.url, "https://discord.com/api/v10/channels/c1/messages/m1/threads");
+    const discord = calls.filter((c) => c.url.startsWith("https://discord.com")).map((c) => `${c.method} ${c.url.replace(/https:\/\/discord\.com\/api\/v10/, "")}`);
+    assert.deepEqual(discord, [
+      "POST /channels/c1/threads",
+      "PUT /channels/555/thread-members/42",
+      "POST /channels/555/messages",
+      "DELETE /webhooks/app/tok/messages/@original",
+    ]);
+    const [made, , answer] = channelPosts(calls);
+    assert.equal(made.body.type, 11);
     assert.match(made.body.name, /how do I start/);
-    assert.equal(answer.url, "https://discord.com/api/v10/channels/555/messages");
     assert.equal(answer.body.content, "Bamboo first, then <https://gsoc.elixpo.com/contributor-guide/>");
+    assert.equal(patched(calls), undefined);
+  });
+
+  test("/ask inside a thread reads the conversation first and answers in place", async () => {
+    const calls = mockNetwork({ reply: "Then delete target/ too.", actions: [] });
+    await send({ ...inChannel("still broken", MEMBER, 11), channel: { id: "777", type: 11 } }, BOT);
+    const model = calls.find((c) => c.url.includes("pollinations"))!;
+    const prompt = model.body.messages[1].content;
+    assert.match(prompt, /ada: It still fails after the update/);
+    assert.match(prompt, /Lumi: Try clearing the cache/);
+    assert.match(prompt, /New request:\nstill broken/);
+    assert.ok(calls.some((c) => c.url.endsWith("/channels/777/messages?limit=15")));
+    assert.ok(!calls.some((c) => c.url.endsWith("/threads")));
+    assert.equal(patched(calls).content, "Then delete target/ too.");
+  });
+
+  test("Ask Lumi on a message in a thread answers publicly, with the conversation", async () => {
+    const calls = mockNetwork("Because the cache was stale.");
+    const reply = await send({
+      type: 2, member: MEMBER, guild_id: "g", channel: { id: "777", type: 11 },
+      data: { type: 3, name: "Ask Lumi", target_id: "m1", resolved: { messages: { m1: { content: "why did that work?", author: { username: "ada" } } } } },
+    }, BOT);
+    assert.deepEqual(reply, { type: 5 });
+    assert.match(calls.find((c) => c.url.includes("pollinations"))!.body.messages[1].content, /Earlier in this Discord thread/);
+    assert.equal(patched(calls).content, "Because the cache was stale.");
   });
 
   test("planned changes are confirmed privately, and their results land in the thread", async () => {
@@ -224,16 +261,15 @@ describe("threads", () => {
     assert.equal(followUps(after).length, 0);
   });
 
-  test("inside a thread, privately, or without the bot token, Lumi answers in place", async () => {
+  test("privately, or without the bot token, Lumi answers in place", async () => {
     for (const [interaction, env] of [
-      [inChannel("hi", MEMBER, 11), BOT],
       [{ ...inChannel("hi"), data: { type: 1, name: "ask", options: [{ name: "question", type: 3, value: "hi" }, { name: "private", type: 5, value: true }] } }, BOT],
       [inChannel("hi"), ENV],
     ] as [object, object][]) {
       const calls = mockNetwork();
       await send(interaction, env);
       assert.equal(channelPosts(calls).length, 0);
-      assert.match(patched(calls).content, /Start with the contributor guide/);
+      assert.equal(patched(calls).content, "Start with the contributor guide.");
     }
   });
 });

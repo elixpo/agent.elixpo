@@ -228,8 +228,8 @@ export function helpReply(staff = false): Json {
 // ── /ask ─────────────────────────────────────────────────────────────────────
 
 /** The answer as plain text, plus a small note on anything Lumi refused to plan. */
-export function answerCard(question: string, reply: string, refused: string[]): Json {
-  return plainAnswer(question, reply || "Done thinking, but I have nothing to add.", [...new Set(refused)].join(" "));
+export function answerCard(reply: string, refused: string[]): Json {
+  return plainAnswer("", reply || "Done thinking, but I have nothing to add.", [...new Set(refused)].join(" "));
 }
 
 /** The private confirmation: one card per action and Confirm / Cancel. Discord allows 6000 characters in all. */
@@ -251,38 +251,69 @@ async function bot(env: Env, method: string, path: string, body?: unknown): Prom
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) throw new Error(`Discord answered ${res.status}`);
-  return res.json();
+  return res.status === 204 ? {} : res.json();
 }
 
 const THREAD_TYPES = [10, 11, 12];
+// Text channels (0) get public threads (11); announcement channels (5) get announcement threads (10).
+const THREAD_FOR: Record<number, number> = { 0: 11, 5: 10 };
+
+/** The last messages of a thread as "name: text" lines, oldest first, so Lumi can follow the conversation. */
+export async function threadHistory(env: Env, channelId: string, appId: string): Promise<string> {
+  if (!env.DISCORD_BOT_TOKEN || !channelId) return "";
+  try {
+    const messages: Json[] = await bot(env, "GET", `/channels/${channelId}/messages?limit=15`);
+    return messages.reverse()
+      .filter((m) => String(m.content || "").trim())
+      .map((m) => `${m.author?.id === appId || m.author?.bot ? "Lumi" : m.author?.global_name || m.author?.username || "someone"}: ${clip(String(m.content).replace(/\s+/g, " "), 400)}`)
+      .join("\n");
+  } catch {
+    return "";
+  }
+}
+
+async function deleteOriginal(appId: string, token: string): Promise<void> {
+  try {
+    await fetch(`${hook(appId, token)}/messages/@original`, { method: "DELETE", headers: { "user-agent": UA } });
+  } catch {
+    // the "thinking" placeholder stays; harmless
+  }
+}
 
 /**
- * Plans, then answers. A public /ask in a normal channel gets a thread: the channel keeps only the
- * quoted question, and the answer (and any results) go in the thread, so the chat stays readable.
- * Private asks, asks inside a thread, or a missing bot token answer in place.
+ * Plans, then answers.
+ * - A public /ask in a text channel opens a thread named after the question and answers there; the
+ *   "thinking" placeholder is removed, so the channel shows only the new thread.
+ * - Inside a thread, Lumi reads the recent conversation first and answers in place.
+ * - Private asks, or a Worker without DISCORD_BOT_TOKEN, answer in place.
  */
 async function ask(env: Env, interaction: Json, question: string, t: Tier, privately: boolean): Promise<void> {
   const appId = interaction.application_id, token = interaction.token;
+  const channel = interaction.channel || {};
+  const who = asker(interaction);
   let planned: Action[] = [];
   let thread = "";
   try {
-    const p = await plan(env, question, t);
+    const inThread = THREAD_TYPES.includes(channel.type);
+    const history = inThread ? await threadHistory(env, String(channel.id || interaction.channel_id || ""), appId) : "";
+    const p = await plan(env, question, t, history);
     const refused: string[] = [];
     for (const raw of p.actions) {
       const checked = check(raw, t);
       if (typeof checked === "string") refused.push(checked);
       else planned.push(checked);
     }
-    const answer = answerCard(question, p.reply, refused);
-    const threadable = !privately && env.DISCORD_BOT_TOKEN && interaction.guild_id && !THREAD_TYPES.includes(interaction.channel?.type);
-    if (threadable) {
+    const answer = answerCard(p.reply, refused);
+    const threadType = THREAD_FOR[channel.type];
+    if (!privately && env.DISCORD_BOT_TOKEN && interaction.guild_id && threadType) {
       try {
-        const starter = await patchOriginal(appId, token, { content: `> ${clip(question.replace(/\s+/g, " "), 200)}\n-# 🧵 Lumi is answering in the thread`, embeds: [] });
-        const made = await bot(env, "POST", `/channels/${starter.channel_id}/messages/${starter.id}/threads`, {
-          name: clip(`💬 ${question.replace(/\s+/g, " ")}`, 100), auto_archive_duration: 1440,
+        const made = await bot(env, "POST", `/channels/${channel.id}/threads`, {
+          name: clip(`💬 ${question.replace(/\s+/g, " ")}`, 100), type: threadType, auto_archive_duration: 1440,
         });
         thread = String(made.id);
-        await bot(env, "POST", `/channels/${thread}/messages`, { ...answerCard("", p.reply, refused), allowed_mentions: NO_PINGS });
+        await bot(env, "PUT", `/channels/${thread}/thread-members/${who.id}`).catch(() => undefined); // so it shows up for them
+        await bot(env, "POST", `/channels/${thread}/messages`, { ...answer, allowed_mentions: NO_PINGS });
+        await deleteOriginal(appId, token);
       } catch {
         thread = "";
         await patchOriginal(appId, token, answer); // no thread after all: answer in place
@@ -294,7 +325,7 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
     await patchOriginal(appId, token, errorReply((err as Error).message));
     return;
   }
-  if (planned.length) await postFollowUp(appId, token, confirmMessage(planned, thread));
+  if (planned.length) await postFollowUp(appId, token, confirmMessage(planned, thread || (THREAD_TYPES.includes(channel.type) ? String(channel.id) : "")));
 }
 
 /** Runs confirmed actions one by one, re-checking each against the presser's role. */
@@ -422,6 +453,11 @@ export default {
     if (data.type === 3) {
       if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
       const message = data.resolved?.messages?.[data.target_id];
+      const channel = interaction.channel || {};
+      if (THREAD_TYPES.includes(channel.type) && env.DISCORD_BOT_TOKEN) {
+        // In a thread, a reply to the conversation: public, and aware of what was said before.
+        return deferred(async () => aboutReply(env, message, await threadHistory(env, String(channel.id), appId)));
+      }
       return deferred(() => aboutReply(env, message), true);
     }
 
