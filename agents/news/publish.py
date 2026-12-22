@@ -124,19 +124,21 @@ def discord_news(post: Post) -> str:
     text = re.sub(r"(\s+#\w+)+\s*$", "", post.caption.strip())  # trailing hashtags
     links = list(dict.fromkeys(URL.findall(text) + [s for s in meta.get("sources") or [] if s.startswith("http")]))
     text = URL.sub("", text)
-    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n|\n", text) if p.strip()]
+    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if len(paragraphs) == 1:  # an old one-block caption: one sentence per line instead
+        paragraphs = [s.strip() for line in text.splitlines() for s in SENTENCE.split(line) if s.strip()]
+    paragraphs = [p for p in paragraphs if p not in ".!?"]
     lede = paragraphs.pop(0) if len(paragraphs) > 1 and len(paragraphs[0]) <= 90 else ""
-    sentences = [s.strip() for p in paragraphs for s in SENTENCE.split(p) if s.strip()]
-    sentences = [s for s in sentences if s not in ".!?"]
-    thanks = [s for s in sentences if s.lower().startswith(("thanks", "thank you", "big thanks"))]
-    body = [s for s in sentences if s not in thanks]
+    thanks = [p for p in paragraphs if re.match(r"(a )?(big |huge )?thank", p, re.I)]
+    body = [p for p in paragraphs if p not in thanks]
 
     parts = [f"## {title}", f"-# {byline}", ""]
     if lede:
         parts += [f"*{lede}*", ""]
-    parts += body
+    if body:
+        parts.append("\n\n".join(body))
     if thanks:
-        parts += ["", *[f"🙌 {s}" for s in thanks]]
+        parts += ["", *[f"🙌 {p}" for p in thanks]]
     if links:
         parts += ["", "**Read more:** " + " · ".join(f"<{url}>" for url in links[:3])]
     return clip("\n".join(parts).strip(), DISCORD_LIMIT)
@@ -182,7 +184,7 @@ def to_instagram(post: Post, client: httpx.Client, env: dict, ref: str, *,
     token, user = env.get("INSTAGRAM_ACCESS_TOKEN"), env.get("INSTAGRAM_USER_ID")
     if not token or not user:
         return Result("instagram", "skipped", "INSTAGRAM_ACCESS_TOKEN or INSTAGRAM_USER_ID is not set")
-    caption = clip(post.caption, INSTAGRAM_LIMIT)
+    caption = clip(re.sub(r"[ \t]*https?://\S+", "", post.caption), INSTAGRAM_LIMIT)  # dead text there
     form = {"image_url": post.image_url(ref), "caption": caption, "access_token": token}
     container = client.post(f"{GRAPH}/{user}/media", data=form)
     if container.status_code >= 300:

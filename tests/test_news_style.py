@@ -7,9 +7,11 @@ from agents.news.trial import (
     check_direction,
     estimate_cost,
     lint_caption,
+    no_dashes,
     price_label,
     salvage,
     strip_handles,
+    tidy_caption,
 )
 
 
@@ -202,9 +204,27 @@ def test_caption_never_thanks_bots():
     assert lint_caption("Thanks ann on GitHub. #Elixpo", style) == []
 
 
+def test_caption_has_no_links():
+    style = art.load_style()
+    assert any("link" in p for p in lint_caption("Get it at crumb.elixpo.com today. #Elixpo", style))
+    assert any("link" in p for p in lint_caption("See https://github.com/elixpo. #Elixpo", style))
+    assert lint_caption("Crumb is on our GitHub, elixpo. Mail gsoc@elixpo.com. #Elixpo", style) == []
+
+
 def test_caption_never_tags_handles():
     style = art.load_style()
     assert any("@handles" in p for p in lint_caption("Thanks @ann. #Elixpo", style))
     assert lint_caption("Mail gsoc@elixpo.com. #Elixpo", style) == []  # an email is not a tag
     assert strip_handles("Thanks @ann, @bob-2 and gsoc@elixpo.com.") == "Thanks ann, bob-2 and gsoc@elixpo.com."
     assert "no @" in caption_prompt({"kind": "pr", "text": "x"}, art.theme_by_id("winter"), style)[0]
+
+
+def test_captions_lose_em_dashes():
+    assert no_dashes("Crumb got nicer \u2014 and faster") == "Crumb got nicer, and faster"
+    assert no_dashes("15\u201330 Mar") == "15-30 Mar"
+
+
+def test_tidy_caption():
+    raw = "Hey all.\n\nThanks to ann on GitHub and bob on GitHub \u2014 lovely.\n\nCrumb is here. #Elixpo #OpenSource"
+    assert tidy_caption(raw) == ("Hey all.\n\nThanks to ann on GitHub and bob, lovely.\n\n"
+                                 "Crumb is here.\n\n#Elixpo #OpenSource")

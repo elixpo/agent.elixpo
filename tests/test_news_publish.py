@@ -20,15 +20,23 @@ def _client(handler) -> httpx.Client:
 
 
 def test_discord_news_layout(tmp_path):
-    post = _post(tmp_path, "Snow and shipping. ☕\nCrumb v1.9.0 adds a panel. It is faster. Thanks to ann on GitHub. "
-                           "https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0 #Elixpo #OpenSource")
+    post = _post(tmp_path, "Hey all, Merry Christmas in advance! ☕\n\nThis week Crumb got cosier. It reads better.\n\n"
+                           "A big thank you to ann on GitHub.\n\n#Elixpo #OpenSource")
     post.meta.update({"kind": "announcement", "date": "2026-12-22", "prs": ["elixpo/crumb.elixpo@v1.9.0"],
                       "direction": {"title": "Crumb v1.9.0"},
                       "sources": ["https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0"]})
     assert pub.discord_news(post) == (
-        "## Crumb v1.9.0\n-# Elixpo News · Release · 22 Dec 2026\n\n*Snow and shipping. ☕*\n\n"
-        "Crumb v1.9.0 adds a panel.\nIt is faster.\n\n🙌 Thanks to ann on GitHub.\n\n"
+        "## Crumb v1.9.0\n-# Elixpo News · Release · 22 Dec 2026\n\n*Hey all, Merry Christmas in advance! ☕*\n\n"
+        "This week Crumb got cosier. It reads better.\n\n🙌 A big thank you to ann on GitHub.\n\n"
         "**Read more:** <https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0>")
+
+
+def test_discord_news_splits_an_old_one_block_caption(tmp_path):
+    post = _post(tmp_path, "Snow and shipping. ☕\nCrumb adds a panel. It is faster. Thanks to ann. "
+                           "https://example.com/x #Elixpo")
+    text = pub.discord_news(post)
+    assert "*Snow and shipping. ☕*\n\nCrumb adds a panel.\n\nIt is faster.\n\n🙌 Thanks to ann." in text
+    assert text.endswith("**Read more:** <https://example.com/x>")
 
 
 def test_missing_secrets_skip_every_platform(tmp_path):
