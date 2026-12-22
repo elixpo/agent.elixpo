@@ -14,13 +14,16 @@
  */
 
 import { aboutReply, plan } from "./ai.ts";
+import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
-import { type Action, type Tier, actionEmbed, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
-import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice, plainAnswer } from "./ui.ts";
+import { type Action, type Tier, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
+import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 export { ago, buttons, card } from "./ui.ts";
+export { answerCard, confirmMessage, threadHistory } from "./discord.ts";
+export { LumiGateway } from "./gateway.ts";
 export type { Env } from "./env.ts";
 
 const HEALTH: Record<string, [string, string]> = {
@@ -204,7 +207,8 @@ export function helpReply(staff = false): Json {
         ? "• *rename crumb.elixpo#12 to \"Sandbox: deny network by default\", label it security and assign octocat*"
         : "• Changing existing issues and pull requests is for mentors and admins.",
       "I show you exactly what I'll change and wait for **Confirm**. Add `private: True` to keep the answer to yourself.",
-      "Right-click a message → **Apps → Ask Lumi** to get it explained, privately.",
+      "Or just **@Lumi** in any channel, or reply to one of my messages: I answer in a thread and follow the conversation.",
+      "Right-click a message → **Apps → Ask Lumi** to get it explained.",
     ]],
     ["🔎 Look things up", [
       "`/status` health of every Elixpo service · `/changelog <project>` latest merges",
@@ -226,51 +230,6 @@ export function helpReply(staff = false): Json {
 }
 
 // ── /ask ─────────────────────────────────────────────────────────────────────
-
-/** The answer as plain text, plus a small note on anything Lumi refused to plan. */
-export function answerCard(reply: string, refused: string[]): Json {
-  return plainAnswer("", reply || "Done thinking, but I have nothing to add.", [...new Set(refused)].join(" "));
-}
-
-/** The private confirmation: one card per action and Confirm / Cancel. Discord allows 6000 characters in all. */
-export function confirmMessage(planned: Action[], thread = ""): Json {
-  const budget = Math.floor(4800 / Math.max(planned.length, 1));
-  return {
-    content: `**Confirm ${planned.length === 1 ? "this change" : `these ${planned.length} changes`}?** Only you can see this.`,
-    embeds: planned.map((a) => actionEmbed(a, budget)),
-    components: actions(["Confirm", thread ? `ask-ok:${thread}` : "ask-ok", 3, "✅"], ["Cancel", "ask-no", 2]),
-    flags: EPHEMERAL,
-  };
-}
-
-/** A Discord API call as the bot (threads need it; interactions can't open them). */
-async function bot(env: Env, method: string, path: string, body?: unknown): Promise<Json> {
-  const res = await fetch(`https://discord.com/api/v10${path}`, {
-    method,
-    headers: { authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, "content-type": "application/json", "user-agent": UA },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) throw new Error(`Discord answered ${res.status}`);
-  return res.status === 204 ? {} : res.json();
-}
-
-const THREAD_TYPES = [10, 11, 12];
-// Text channels (0) get public threads (11); announcement channels (5) get announcement threads (10).
-const THREAD_FOR: Record<number, number> = { 0: 11, 5: 10 };
-
-/** The last messages of a thread as "name: text" lines, oldest first, so Lumi can follow the conversation. */
-export async function threadHistory(env: Env, channelId: string, appId: string): Promise<string> {
-  if (!env.DISCORD_BOT_TOKEN || !channelId) return "";
-  try {
-    const messages: Json[] = await bot(env, "GET", `/channels/${channelId}/messages?limit=15`);
-    return messages.reverse()
-      .filter((m) => String(m.content || "").trim())
-      .map((m) => `${m.author?.id === appId || m.author?.bot ? "Lumi" : m.author?.global_name || m.author?.username || "someone"}: ${clip(String(m.content).replace(/\s+/g, " "), 400)}`)
-      .join("\n");
-  } catch {
-    return "";
-  }
-}
 
 async function deleteOriginal(appId: string, token: string): Promise<void> {
   try {
@@ -412,6 +371,13 @@ async function tooFast(env: Env, userId: string): Promise<boolean> {
 const SLOW_DOWN = notice("One moment", "You're going a little fast. Try again in a minute.", COLOR.warn);
 
 export default {
+  /** Every minute: make sure the Gateway connection (for @mentions and replies) is up. */
+  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (!env.GATEWAY || !env.DISCORD_BOT_TOKEN) return;
+    const stub = env.GATEWAY.get(env.GATEWAY.idFromName("lumi"));
+    ctx.waitUntil(stub.fetch("https://lumi.internal/ensure").then(() => undefined, () => undefined));
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === "GET") return new Response("Lumi is running.", { status: 200 });
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -433,13 +399,16 @@ export default {
     // Confirm / Cancel on a planned change (the message is private to the asker).
     if (interaction.type === 3) {
       const id = String(data.custom_id || "");
-      if (id === "ask-no") {
+      const [kind, ...rest] = id.split(":");
+      const owner = kind === "ask-ok" ? rest[1] : kind === "ask-no" ? rest[0] : undefined;
+      if (owner && owner !== who.id) return reply(notice("Not yours", "Only the person who asked can confirm or cancel this.", COLOR.warn));
+      if (kind === "ask-no") {
         return json({ type: 7, data: { content: "", embeds: [card({ title: "Cancelled", description: "Nothing was changed.", color: COLOR.warn })], components: [] } });
       }
-      if (id === "ask-ok" || id.startsWith("ask-ok:")) {
+      if (kind === "ask-ok") {
         const raws = actionsFrom(interaction.message);
         if (!raws.length) return reply(notice("That has expired", "Ask again with `/ask`.", COLOR.warn));
-        const thread = id.startsWith("ask-ok:") ? id.slice("ask-ok:".length).replace(/\D/g, "") : "";
+        const thread = String(rest[0] || "").replace(/\D/g, "");
         ctx.waitUntil(confirm(env, appId, token, raws, tier(interaction.member, env), who, thread));
         // Remove the buttons at once, so a second press can't run the changes twice.
         return json({ type: 7, data: { content: "Working on it…", embeds: interaction.message.embeds, components: [] } });

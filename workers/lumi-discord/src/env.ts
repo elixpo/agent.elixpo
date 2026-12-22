@@ -9,6 +9,8 @@ export interface Env {
   POLLINATIONS_KEY?: string; // text model for /ask and "Ask Lumi"
   AUDIT_WEBHOOK?: string; // the "Lumi Audit" webhook in #mod-log; every GitHub action is logged there
   STAFF_ROLE_IDS?: string; // comma-separated role ids that may change existing issues and PRs; Administrators always can
+  ADMIN_ROLE_IDS?: string; // comma-separated admin role ids, for chat messages (which carry roles, not permissions)
+  GATEWAY?: { idFromName(name: string): unknown; get(id: unknown): { fetch(input: string): Promise<Response> } }; // Durable Object
   TEXT_MODEL?: string; // defaults to openai/gpt-5.4-nano
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> }; // Workers rate-limit binding
 }

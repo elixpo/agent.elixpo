@@ -9,7 +9,10 @@ Lumi runs as a Cloudflare Worker. Discord sends every slash command, button pres
 - **Answers** go in a **thread** so the channel stays readable. A public `/ask` in a text channel opens a thread named after the question, adds the asker and answers there; the channel shows only the new thread.
   - **Inside a thread,** `/ask` reads the last 15 messages first, so follow-up questions work like a conversation.
   - **Right-click a message in a thread → Apps → Ask Lumi** answers publicly in the thread, with the same context. Outside threads, Ask Lumi stays private.
-  - Lumi only sees thread messages when someone uses `/ask` or Ask Lumi. A plain reply to her message isn't sent to her, because that needs a live Gateway connection (issue #94).
+- **@Lumi and replies:** mention her in any channel, or reply to one of her messages, and she answers like `/ask` does. In a text channel she opens a thread on the message; in a thread she reads the conversation and replies to the message. Confirm and Cancel are public there, but only the asker can press them.
+  - This uses a live Gateway connection: one Durable Object (`src/gateway.ts`) holds the WebSocket, and a cron trigger checks it every minute and resumes the session if it dropped.
+  - Messages that don't mention or reply to Lumi are dropped at once, so they cost nothing.
+  - Needs **Message Content Intent** turned on (Developer Portal → Bot → Privileged Gateway Intents) and the `DISCORD_BOT_TOKEN` secret.
   - With `private: True`, or without the `DISCORD_BOT_TOKEN` secret, Lumi answers in place.
 - **Answers are plain markdown text, not cards.** Links are wrapped in `< >` so Discord shows no previews, and `#channel` names become clickable.
 - **Persona:** Lumi is a mischievous little panda: one kind quip at most, and the joke never changes a fact, a link or an action.
@@ -97,6 +100,9 @@ To add a command:
 | `src/github.ts` | Roles, the tools and their checks, the confirmation cards, running actions, the audit log |
 | `src/ui.ts` | Cards, buttons and notices |
 | `src/data.ts` | Projects and ideas |
+| `src/chat.ts` | @mentions and replies: who the message is for, thread or reply, answer and buttons |
+| `src/gateway.ts` | The Gateway connection (Durable Object): login, resume, heartbeats |
+| `src/discord.ts` | Bot API calls, thread history, the answer and confirmation shapes |
 
 ## Tests
 

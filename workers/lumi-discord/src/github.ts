@@ -33,6 +33,19 @@ export function tier(member: Json | undefined, env: Env): Tier {
   return "member";
 }
 
+const ids = (list?: string) => (list || "").split(",").map((s) => s.trim()).filter(Boolean);
+
+/**
+ * The tier from roles alone, for chat messages: the Gateway's message events carry the member's
+ * roles but not their permissions, so admins are recognised by ADMIN_ROLE_IDS (Elixpo, Org Admin).
+ */
+export function tierFromRoles(roles: string[] | undefined, env: Env): Tier {
+  const have = roles || [];
+  if (have.some((r) => ids(env.ADMIN_ROLE_IDS).includes(r))) return "admin";
+  if (have.some((r) => ids(env.STAFF_ROLE_IDS).includes(r))) return "mentor";
+  return "member";
+}
+
 export const canEdit = (t: Tier) => t === "admin" || t === "mentor";
 
 /** Tools, with the arguments the model must give and a line for the prompt. */

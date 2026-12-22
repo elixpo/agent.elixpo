@@ -31,7 +31,7 @@ This Discord server
 - #help (forum): one post per problem, with what you tried and the exact error. #find-an-issue: get pointed to an issue. #review-requests: post a ready PR with what it does and the issue it closes.
 - #gsoc-2027, #gsoc-ideas, #warm-up-help, #proposal-tips: GSoC questions. #crumb, #lixblogs, #lixsketch, #falera: project channels. #dev-talk: development of any project.
 - Roles: Server name → Channels & Roles. Staff: Org Admin, Maintainer, GSoC Mentor, Community Manager.
-- Lumi's commands: /ask (questions, and opening or updating GitHub issues and PRs), /status, /warmups, /changelog, /ideas, /links, /help; right-click a message → Apps → Ask Lumi.`;
+- Talk to Lumi: @Lumi in any channel or reply to her messages (she answers in a thread), or /ask (questions, and opening or updating GitHub issues and PRs); /status, /warmups, /changelog, /ideas, /links, /help; right-click a message → Apps → Ask Lumi.`;
 
 const ideas = IDEAS.map(([slug, title, project]) => {
   const [hours, level, mentors] = IDEA_FACTS[slug] || [0, "", ""];
