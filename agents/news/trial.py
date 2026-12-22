@@ -434,11 +434,11 @@ def direct(model: str, news: str | dict, theme: art.Theme, style: dict, timeout:
             "subtitle": "", "notes": [], **meta}
 
 
-def _direction(args, theme: art.Theme, style: dict) -> dict:
+def _direction(args, theme: art.Theme, style: dict, news: dict | None = None) -> dict:
     """--director runs the director; otherwise the manual --activity/--project/--scene options."""
     if getattr(args, "director", None):
         _check_free("text", args.director, args.allow_paid)
-        news = _news(args, theme)
+        news = news or _news(args, theme)
         direction = direct(args.director, news, theme, style)
         print(f"director: {direction['activity']} / {direction.get('project')} / {direction['scene']}")
         print(f"          title: {direction['title']} | subtitle: {direction.get('subtitle', '')}")
@@ -611,10 +611,10 @@ def _generate(model: str, entry: dict, prompt: str, args, seed: int, reference: 
     return result
 
 
-def _image_setup(args) -> tuple[art.Theme, dict, str, str | None]:
+def _image_setup(args, news: dict | None = None) -> tuple[art.Theme, dict, str, str | None]:
     style = art.load_style()
     theme = _theme(args)
-    direction = _direction(args, theme, style)
+    direction = _direction(args, theme, style, news)
     prompt = art.image_prompt(theme, project=direction.get("project"), scene=direction.get("scene") or "",
                               activity=direction.get("activity"), style=style, title=direction.get("title") or "",
                               subtitle=direction.get("subtitle") or "", notes=direction.get("notes") or [],
@@ -764,20 +764,47 @@ def lint_caption(text: str, style: dict) -> list[str]:
     return problems
 
 
+def write_caption(model: str, news: dict, theme: art.Theme, style: dict, timeout: float = 120) -> dict:
+    """Caption with one lint-guided retry: {text, problems, info, system, user, seconds}."""
+    system, user = caption_prompt(news, theme, style)
+    started = time.monotonic()
+    text, info = _chat(model, system, user, timeout)
+    problems = lint_caption(text, style)
+    if problems:  # one retry with the exact problems; small models overshoot lengths
+        retry = f"{user}\n\nYour last caption:\n{text}\n\nProblems: {'; '.join(problems)}. Fix them."
+        text, info = _chat(model, system, retry, timeout)
+        problems = lint_caption(text, style)
+    return {"text": text, "problems": problems, "info": info, "system": system, "user": user,
+            "seconds": round(time.monotonic() - started, 1)}
+
+
+def make_post(args) -> dict:
+    """One post end to end, from parsed `image` arguments plus --caption-model: the news, the
+    director's direction, one image (raw and branded) and the caption. Returns paths and data."""
+    _check_free("image", args.model, args.allow_paid)
+    style = art.load_style()
+    theme = _theme(args)
+    news = _news(args, theme)
+    entry = _check_free("image", args.model, args.allow_paid)
+    theme, direction, prompt, reference = _image_setup(args, news)
+    out = _run_dir("post", args.model)
+    result = _generate(args.model, entry, prompt, args, args.seed, reference, out, _lettering(args, direction))
+    if result.get("error"):
+        raise RuntimeError(f"image generation failed: {result['error']}")
+    caption = write_caption(args.caption_model or args.director, news, theme, style, args.timeout)
+    return {"theme": theme, "news": news, "direction": direction, "prompt": prompt, "reference": reference,
+            "image": out / result["branded"], "raw": out / result["file"], "image_result": result,
+            "caption": caption, "out": out}
+
+
 def cmd_caption(args) -> None:
     _check_free("text", args.model, args.allow_paid)
     style = art.load_style()
     theme = _theme(args)
     news = _news(args, theme)
-    system, user = caption_prompt(news, theme, style)
-    started = time.monotonic()
-    text, info = _chat(args.model, system, user, args.timeout)
-    problems = lint_caption(text, style)
-    if problems:  # one retry with the exact problems; small models overshoot lengths
-        retry = f"{user}\n\nYour last caption:\n{text}\n\nProblems: {'; '.join(problems)}. Fix them."
-        text, info = _chat(args.model, system, retry, args.timeout)
-        problems = lint_caption(text, style)
-    seconds = round(time.monotonic() - started, 1)
+    result = write_caption(args.model, news, theme, style, args.timeout)
+    text, problems, info, system, user, seconds = (result[k] for k in ("text", "problems", "info", "system",
+                                                                        "user", "seconds"))
     out = _run_dir("caption", args.model)
     (out / "caption.txt").write_text(text + "\n")
     (out / "prompt.txt").write_text(f"SYSTEM\n{system}\n\nUSER\n{user}\n")
@@ -874,7 +901,7 @@ def cmd_clean_reference(args) -> None:
     print(f"{path} ({seconds}s). Check it, then copy it over {source} if it is clean.")
 
 
-def main(argv: list[str] | None = None) -> None:
+def build_parser() -> argparse.ArgumentParser:
     style = art.load_style()
     parser = argparse.ArgumentParser(prog="python -m agents.news.trial", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -961,6 +988,7 @@ def main(argv: list[str] | None = None) -> None:
     render_args(image)
     image.add_argument("--model", default=DEFAULT_IMAGE_MODEL)
     image.add_argument("--count", type=int, default=1)
+    image.add_argument("--caption-model", help="text model for the caption (make_post); default --director")
     image.set_defaults(func=cmd_image)
 
     compare = sub.add_parser("compare", help="same prompt and seed on several models, side by side")
@@ -999,7 +1027,11 @@ def main(argv: list[str] | None = None) -> None:
     clean.add_argument("--allow-paid", action="store_true")
     clean.set_defaults(func=cmd_clean_reference)
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
     args.func(args)
 
 
