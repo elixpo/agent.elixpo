@@ -19,9 +19,16 @@ def _client(handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def test_discord_text_drops_hashtags_and_hides_previews():
-    text = pub.discord_text("New on https://crumb.elixpo.com today.\n\n#elixpo #rust")
-    assert text == "New on <https://crumb.elixpo.com> today."
+def test_discord_news_layout(tmp_path):
+    post = _post(tmp_path, "Snow and shipping. ☕\nCrumb v1.9.0 adds a panel. It is faster. Thanks to ann on GitHub. "
+                           "https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0 #Elixpo #OpenSource")
+    post.meta.update({"kind": "announcement", "date": "2026-12-22", "prs": ["elixpo/crumb.elixpo@v1.9.0"],
+                      "direction": {"title": "Crumb v1.9.0"},
+                      "sources": ["https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0"]})
+    assert pub.discord_news(post) == (
+        "## Crumb v1.9.0\n-# Elixpo News · Release · 22 Dec 2026\n\n*Snow and shipping. ☕*\n\n"
+        "Crumb v1.9.0 adds a panel.\nIt is faster.\n\n🙌 Thanks to ann on GitHub.\n\n"
+        "**Read more:** <https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0>")
 
 
 def test_missing_secrets_skip_every_platform(tmp_path):
@@ -30,22 +37,22 @@ def test_missing_secrets_skip_every_platform(tmp_path):
     assert [r.status for r in results] == ["skipped", "skipped", "skipped"]
 
 
-def test_discord_posts_once_and_publishes_to_followers(tmp_path):
+def test_discord_posts_as_lumi_and_publishes_to_followers(tmp_path):
     post, calls = _post(tmp_path), []
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
+        assert request.headers["Authorization"] == "Bot t"  # the bot itself, never a webhook
         if "crosspost" in request.url.path:
             return httpx.Response(200, json={})
-        assert request.url.params["wait"] == "true"
+        assert request.url.path == f"/api/v10/channels/{pub.ANNOUNCEMENTS}/messages"
         assert b'"parse": []' in request.content  # no pings
-        return httpx.Response(200, json={"id": "9", "channel_id": "5"})  # webhooks leave guild_id out
+        return httpx.Response(200, json={"id": "9", "channel_id": pub.ANNOUNCEMENTS})
 
-    env = {"LUMI_NEWS_WEBHOOK": "https://discord.test/hook", "DISCORD_BOT_TOKEN": "t"}
-    result = pub.to_discord(post, _client(handler), env)
+    result = pub.to_discord(post, _client(handler), {"DISCORD_BOT_TOKEN": "t"})
     assert result.status == "posted" and "published to followers" in result.detail
-    assert result.link == f"https://discord.com/channels/{pub.GUILD}/5/9"
-    assert len(calls) == 2 and calls[1].headers["Authorization"] == "Bot t"
+    assert result.link == f"https://discord.com/channels/{pub.GUILD}/{pub.ANNOUNCEMENTS}/9"
+    assert len(calls) == 2
 
 
 def test_instagram_waits_for_the_container_then_publishes(tmp_path, monkeypatch):
@@ -95,7 +102,7 @@ def test_one_platform_failing_does_not_stop_the_next(tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down")
 
-    env = {"LUMI_NEWS_WEBHOOK": "https://discord.test/hook"}
+    env = {"DISCORD_BOT_TOKEN": "t"}
     results = pub.publish(post, ("discord", "linkedin"), env, "main", client=_client(handler))
     assert [r.status for r in results] == ["failed", "skipped"]
 

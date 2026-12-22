@@ -905,10 +905,10 @@ def main():
     hooks = json.loads(hooks_file.read_text()) if hooks_file.exists() else {}
     LUMI_ICON = LUMI.parents[2] / "pitch-deck/assets/lumi-mark.webp"
     app_id = (call("GET", "/applications/@me", fatal=False) or {}).get("id")
-    # announcements: the news pipeline's posts; mod-log: an audit line for every GitHub action Lumi takes
+    # mod-log: an audit line for every GitHub action Lumi takes
     for ch, hook_name in [("status", "Lumi Status"), ("deployments", "Lumi Deploys"),
                           ("infra-alerts", "Lumi Alerts"), ("pr-updates", "Lumi Changelog"),
-                          ("announcements", "Lumi News"), ("mod-log", "Lumi Audit")]:
+                          ("mod-log", "Lumi Audit")]:
         cid = ids.get(ch)
         if not cid or str(cid).startswith("<"):
             print(f"would create webhook {hook_name} in {ch}"); continue

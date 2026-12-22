@@ -64,7 +64,7 @@ Issues that members open end with "Opened from the Elixpo Discord by *name* thro
 The feeds don't go through this Worker. They post through channel webhooks:
 - `#status` and `#infra-alerts` come from `scripts/lumi_status_watch.py` in elixpo/status.elixpo.
 - `#pr-updates` comes from the merge-memory job in this repo (every merged PR).
-- `#announcements` gets the curated news posts (`agents/news`) through the **Lumi News** webhook.
+- `#announcements` gets the curated news posts (`agents/news`) posted by the Lumi bot itself (`agents/news/publish.py` with `DISCORD_BOT_TOKEN`), so they show as Lumi and reach following servers.
 
 The server itself is built by [`discord/setup_discord.py`](../../discord/README.md): roles (including Lumi's), channels, permissions, pinned posts, onboarding and webhooks.
 

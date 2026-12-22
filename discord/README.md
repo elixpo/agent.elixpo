@@ -35,7 +35,7 @@ It is safe to re-run. Channels are matched by their plain words, ignoring emoji 
 The script and `run.sh` never print secrets. Never commit them.
 - **Bot token:** read from `$DISCORD_BOT_TOKEN` or `~/.config/elixpo-discord/bot-token` (chmod 600). To save it without echoing it:
   `mkdir -p ~/.config/elixpo-discord && read -rs T && printf %s "$T" > ~/.config/elixpo-discord/bot-token && chmod 600 ~/.config/elixpo-discord/bot-token; unset T`
-- **Webhook URLs:** the Lumi Status, Lumi Deploys, Lumi Alerts, Lumi Changelog, Lumi News (`#announcements`, for the news pipeline) and Lumi Audit (`#mod-log`, for Lumi's GitHub actions) webhooks are saved to `~/.config/elixpo-discord/webhooks.json` (chmod 600), keyed by channel. Re-runs reuse any webhook the bot already made in a channel instead of adding another.
+- **Webhook URLs:** the Lumi Status, Lumi Deploys, Lumi Alerts, Lumi Changelog and Lumi Audit (`#mod-log`, for Lumi's GitHub actions) webhooks are saved to `~/.config/elixpo-discord/webhooks.json` (chmod 600), keyed by channel. News posts in `#announcements` come from the Lumi bot itself (`agents/news/publish.py`), not a webhook. Re-runs reuse any webhook the bot already made in a channel instead of adding another.
 - **Emoji codes:** saved to `~/.config/elixpo-discord/emojis.json`.
 
 The bot needs Administrator. Invite it with:
