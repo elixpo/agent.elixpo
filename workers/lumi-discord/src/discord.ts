@@ -42,17 +42,9 @@ export const THREAD_TYPES = [10, 11, 12];
 // Text channels (0) get public threads (11); announcement channels (5) get announcement threads (10).
 export const THREAD_FOR: Record<number, number> = { 0: 11, 5: 10 };
 
-/** The last messages of a thread as "name: text" lines, oldest first, so Lumi can follow the conversation. */
+/** The last messages of a thread for the model (see readThread in sources.ts). */
 export async function threadHistory(env: Env, channelId: string, appId: string, skip = ""): Promise<string> {
-  if (!env.DISCORD_BOT_TOKEN || !channelId) return "";
-  try {
-    const messages: Json[] = await bot(env, "GET", `/channels/${channelId}/messages?limit=15`);
-    return messages.reverse()
-      .filter((m) => m.id !== skip && String(m.content || "").trim())
-      .map((m) => `${m.author?.id === appId || m.author?.bot ? "Lumi" : m.author?.global_name || m.author?.username || "someone"}: ${clip(String(m.content).replace(/\s+/g, " "), 400)}`)
-      .join("\n");
-  } catch {
-    return "";
-  }
+  const { readThread } = await import("./sources.ts");
+  return (await readThread(env, channelId, appId, skip)).history;
 }
 
