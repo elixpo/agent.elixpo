@@ -10,7 +10,8 @@
 
 import { plan } from "./ai.ts";
 import { digestAction } from "./digest.ts";
-import { THREAD_FOR, THREAD_TYPES, answerCard, bot, threadHistory } from "./discord.ts";
+import { THREAD_FOR, THREAD_TYPES, answerCard, bot } from "./discord.ts";
+import { addFiles, fileBlocks, keepLines, readFiles, readThread } from "./sources.ts";
 import type { Env, Json } from "./env.ts";
 import { applyActions, tierFromRoles } from "./github.ts";
 import { NO_PINGS, clip } from "./ui.ts";
@@ -23,9 +24,9 @@ export function forLumi(msg: Json, me: string): boolean {
   return mentioned || replied;
 }
 
-/** The message without Lumi's mention. */
+/** The message without Lumi's mention, line breaks kept (pasted lists, specs and code keep their shape). */
 export function requestText(msg: Json, me: string): string {
-  return String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "").replace(/\s+/g, " ").trim();
+  return keepLines(String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "").replace(/^[ \t]+/, ""));
 }
 
 async function limited(env: Env, userId: string): Promise<boolean> {
@@ -51,7 +52,8 @@ export function keepTyping(env: Env, channel: string): () => void {
 
 export async function onMessage(env: Env, msg: Json, me: string): Promise<void> {
   if (!forLumi(msg, me) || !env.DISCORD_BOT_TOKEN) return;
-  const request = requestText(msg, me) || "hi";
+  const text = requestText(msg, me);
+  const request = text || (msg.attachments?.length ? "(see the attached file)" : "hi");
   const reply = (body: Json, target: string, inPlace: boolean) =>
     bot(env, "POST", `/channels/${target}/messages`, {
       allowed_mentions: NO_PINGS,
@@ -72,7 +74,7 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
   if (!inThread && THREAD_FOR[channel.type]) {
     try {
       const made = await bot(env, "POST", `/channels/${msg.channel_id}/messages/${msg.id}/threads`, {
-        name: clip(`💬 ${request}`, 100), auto_archive_duration: 1440,
+        name: clip(`💬 ${request.replace(/\s+/g, " ")}`, 100), auto_archive_duration: 1440,
       });
       target = String(made.id);
       inPlace = false;
@@ -82,11 +84,13 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
   }
   const stopTyping = keepTyping(env, target);
   try {
-    const history = inThread ? await threadHistory(env, target, me, msg.id) : "";
+    const thread = inThread ? await readThread(env, target, me, msg.id) : { history: "", sources: {} };
+    const files = await readFiles(msg.attachments);
+    const sources = addFiles({ ...thread.sources, this: text }, files);
     const who = { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") };
-    const p = await plan(env, request, t, history, who.id);
+    const p = await plan(env, files.length ? `${request}\n\n${fileBlocks(files)}` : request, t, thread.history, who.id);
     // GitHub changes run straight away (no confirmation); the results go under her reply.
-    const done = p.actions.length ? await applyActions(env, p.actions, t, who) : [];
+    const done = p.actions.length ? await applyActions(env, p.actions, t, who, sources) : [];
     const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel, p.digest.github) : "";
     await reply(answerCard([p.reply, outcome, ...done].filter(Boolean).join("\n"), []), target, inPlace);
   } catch (err) {
