@@ -73,7 +73,7 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
   const planned: Action[] = [];
   const refused: string[] = [];
   try {
-    const p = await plan(env, request, t, history);
+    const p = await plan(env, request, t, history, String(msg.author.id));
     for (const raw of p.actions) {
       const checked = check(raw, t);
       if (typeof checked === "string") refused.push(checked);

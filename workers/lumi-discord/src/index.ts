@@ -255,7 +255,7 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
   try {
     const inThread = THREAD_TYPES.includes(channel.type);
     const history = inThread ? await threadHistory(env, String(channel.id || interaction.channel_id || ""), appId) : "";
-    const p = await plan(env, question, t, history);
+    const p = await plan(env, question, t, history, who.id);
     const refused: string[] = [];
     for (const raw of p.actions) {
       const checked = check(raw, t);
@@ -271,7 +271,7 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
         });
         thread = String(made.id);
         await bot(env, "PUT", `/channels/${thread}/thread-members/${who.id}`).catch(() => undefined); // so it shows up for them
-        await bot(env, "POST", `/channels/${thread}/messages`, { ...answer, allowed_mentions: NO_PINGS });
+        await bot(env, "POST", `/channels/${thread}/messages`, answer);
         await deleteOriginal(appId, token);
       } catch {
         thread = "";
