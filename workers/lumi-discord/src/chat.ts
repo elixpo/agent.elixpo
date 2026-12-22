@@ -10,11 +10,11 @@
 
 import { plan } from "./ai.ts";
 import { digestAction } from "./digest.ts";
-import { THREAD_FOR, THREAD_TYPES, answerCard, bot } from "./discord.ts";
+import { THREAD_FOR, THREAD_TYPES, answerCard, bot, resolveMentions } from "./discord.ts";
 import { addFiles, fileBlocks, keepLines, readFiles, readThread } from "./sources.ts";
 import type { Env, Json } from "./env.ts";
 import { applyActions, tierFromRoles } from "./github.ts";
-import { NO_PINGS, clip } from "./ui.ts";
+import { NO_PINGS, UserError, clip } from "./ui.ts";
 
 /** True when the message is for Lumi: it mentions her or replies to her, in a server, from a person. */
 export function forLumi(msg: Json, me: string): boolean {
@@ -24,9 +24,10 @@ export function forLumi(msg: Json, me: string): boolean {
   return mentioned || replied;
 }
 
-/** The message without Lumi's mention, line breaks kept (pasted lists, specs and code keep their shape). */
+/** The message without Lumi's mention, with other @mentions resolved to names and line breaks kept. */
 export function requestText(msg: Json, me: string): string {
-  return keepLines(String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "").replace(/^[ \t]+/, ""));
+  const withoutMe = String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "");
+  return keepLines(resolveMentions(withoutMe, msg.mentions).replace(/^[ \t]+/, ""));
 }
 
 async function limited(env: Env, userId: string): Promise<boolean> {
@@ -94,7 +95,9 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
     const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel, p.digest.github) : "";
     await reply(answerCard([p.reply, outcome, ...done].filter(Boolean).join("\n"), []), target, inPlace);
   } catch (err) {
-    await reply({ content: `-# I tripped over some bamboo (${(err as Error).message}). Try again in a minute.` }, target, inPlace);
+    console.error("chat failed:", err);
+    const reason = err instanceof UserError ? ` (${err.message})` : "";
+    await reply({ content: `-# I tripped over some bamboo${reason}. Try again in a minute.` }, target, inPlace);
   } finally {
     stopTyping();
   }

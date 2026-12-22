@@ -8,7 +8,7 @@
  */
 
 import type { Env, Json } from "./env.ts";
-import { bot } from "./discord.ts";
+import { bot, resolveMentions } from "./discord.ts";
 import { UA, clip } from "./ui.ts";
 
 export type Sources = Record<string, string>;
@@ -79,7 +79,7 @@ export async function readThread(env: Env, channelId: string, appId: string, ski
     let n = 0;
     for (const m of messages) {
       if (m.id === skip) continue;
-      const text = keepLines(String(m.content || ""));
+      const text = keepLines(resolveMentions(String(m.content || ""), m.mentions));
       const files = m.author?.bot ? [] : await readFiles(m.attachments);
       if (!text && !files.length) continue;
       const label = `m${++n}`;

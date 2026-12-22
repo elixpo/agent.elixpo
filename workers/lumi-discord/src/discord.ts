@@ -42,6 +42,21 @@ export const THREAD_TYPES = [10, 11, 12];
 // Text channels (0) get public threads (11); announcement channels (5) get announcement threads (10).
 export const THREAD_FOR: Record<number, number> = { 0: 11, 5: 10 };
 
+/** Replace Discord `<@id>` / `<@!id>` user mentions with `@global_name` or `@username`; unknown ids stay raw. */
+export function resolveMentions(text: string, mentions?: Json[]): string {
+  if (!Array.isArray(mentions) || !mentions.length) return text;
+  const names = new Map<string, string>();
+  for (const u of mentions) {
+    const name = u?.global_name || u?.username;
+    if (u?.id && name) names.set(String(u.id), String(name));
+  }
+  if (!names.size) return text;
+  return text.replace(/<@!?([^>\s]+)>/g, (raw, id) => {
+    const name = names.get(id);
+    return name ? `@${name}` : raw;
+  });
+}
+
 /** The last messages of a thread for the model (see readThread in sources.ts). */
 export async function threadHistory(env: Env, channelId: string, appId: string, skip = ""): Promise<string> {
   const { readThread } = await import("./sources.ts");
