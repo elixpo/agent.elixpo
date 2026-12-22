@@ -4,10 +4,10 @@ export interface Env {
   STATUS_FEED: string;
   GSOC_SITE: string;
   GITHUB_TOKEN?: string; // optional, read-only: raises the GitHub rate limit; needs no scopes
-  GITHUB_WRITE_TOKEN?: string; // issues and pull requests: write, for /issue and /gh
-  POLLINATIONS_KEY?: string; // text model for /ask, "Ask Lumi" and issue drafts
+  GITHUB_WRITE_TOKEN?: string; // issues and pull requests: write, for the actions /ask plans
+  POLLINATIONS_KEY?: string; // text model for /ask and "Ask Lumi"
   AUDIT_WEBHOOK?: string; // the "Lumi Audit" webhook in #mod-log; every GitHub action is logged there
-  STAFF_ROLE_IDS?: string; // comma-separated role ids that may use /gh; Administrators always can
+  STAFF_ROLE_IDS?: string; // comma-separated role ids that may change existing issues and PRs; Administrators always can
   TEXT_MODEL?: string; // defaults to openai/gpt-5.4-nano
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> }; // Workers rate-limit binding
 }

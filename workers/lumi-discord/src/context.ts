@@ -23,7 +23,7 @@ Google Summer of Code 2027
 
 Contributing
 - Start with the contributor guide, then pick an open, unassigned issue labelled warm-up (or good first issue). Comment on the issue before starting so two people don't take the same one.
-- Bugs and feature requests go in the repository's GitHub issues. Anyone can ask Lumi to open one with /issue.
+- Bugs and feature requests go in the repository's GitHub issues. Anyone can ask Lumi to open one: describe it in /ask.
 - Design questions go to GitHub Discussions; Discord is for quick help.
 
 This Discord server
@@ -31,7 +31,7 @@ This Discord server
 - #help (forum): one post per problem, with what you tried and the exact error. #find-an-issue: get pointed to an issue. #review-requests: post a ready PR with what it does and the issue it closes.
 - #gsoc-2027, #gsoc-ideas, #warm-up-help, #proposal-tips: GSoC questions. #crumb, #lixblogs, #lixsketch, #falera: project channels. #dev-talk: development of any project.
 - Roles: Server name → Channels & Roles. Staff: Org Admin, Maintainer, GSoC Mentor, Community Manager.
-- Lumi's commands: /ask, /status, /warmups, /changelog, /ideas, /links, /issue, /help; right-click a message → Apps → Ask Lumi.`;
+- Lumi's commands: /ask (questions, and opening or updating GitHub issues and PRs), /status, /warmups, /changelog, /ideas, /links, /help; right-click a message → Apps → Ask Lumi.`;
 
 const ideas = IDEAS.map(([slug, title, project]) => {
   const [hours, level, mentors] = IDEA_FACTS[slug] || [0, "", ""];

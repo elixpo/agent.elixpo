@@ -13,20 +13,13 @@ if (!token || !app) {
 const projects = ["crumb", "lixblogs", "lixsketch", "falera", "accounts", "mails", "elixpo", "agent", "status", "gsoc"];
 const choices = projects.map((p) => ({ name: p, value: p }));
 
-const target = (extra = []) => [
-  { type: 3, name: "project", description: "Which project", required: true, choices },
-  { type: 4, name: "number", description: "Issue or pull request number", required: true, min_value: 1 },
-  ...extra,
-];
-const MANAGE_MESSAGES = String(1 << 13); // hides /gh from everyone without it; Lumi still checks the role itself
-
 const commands = [
   { name: "help", description: "What Lumi can do" },
   {
     name: "ask",
-    description: "Ask Lumi anything about Elixpo, its projects or GSoC 2027",
+    description: "Ask Lumi anything, or ask her to open or update GitHub issues and PRs",
     options: [
-      { type: 3, name: "question", description: "Your question", required: true, max_length: 1500 },
+      { type: 3, name: "question", description: "Say it all in one go: the question, or what to change and where", required: true, max_length: 3000 },
       { type: 5, name: "private", description: "Only you see the answer", required: false },
     ],
   },
@@ -44,34 +37,6 @@ const commands = [
   },
   { name: "ideas", description: "Elixpo's GSoC 2027 project ideas" },
   { name: "links", description: "Elixpo's important links" },
-  {
-    name: "issue",
-    description: "Describe a bug or idea; Lumi drafts a GitHub issue and opens it once you confirm",
-    options: [{ type: 3, name: "project", description: "Which project", required: true, choices }],
-  },
-  {
-    name: "gh",
-    description: "Mentors and admins: change an issue or pull request",
-    default_member_permissions: MANAGE_MESSAGES,
-    options: [
-      { type: 1, name: "title", description: "Rename an issue or PR", options: target([{ type: 3, name: "text", description: "New title", required: true, max_length: 256 }]) },
-      { type: 1, name: "describe", description: "Edit the description (opens a form)", options: target() },
-      { type: 1, name: "comment", description: "Comment as Lumi, signed with your name", options: target([{ type: 3, name: "text", description: "Comment", required: true, max_length: 2000 }]) },
-      {
-        type: 1, name: "label", description: "Add or remove labels", options: target([
-          { type: 3, name: "action", description: "Add or remove", required: true, choices: [{ name: "add", value: "add" }, { name: "remove", value: "remove" }] },
-          { type: 3, name: "labels", description: "Comma-separated label names", required: true, max_length: 300 },
-        ]),
-      },
-      { type: 1, name: "assign", description: "Assign someone", options: target([{ type: 3, name: "login", description: "GitHub username", required: true, max_length: 39 }]) },
-      {
-        type: 1, name: "close", description: "Close an issue or PR", options: target([
-          { type: 3, name: "reason", description: "Why", required: false, choices: [{ name: "completed", value: "completed" }, { name: "not planned", value: "not_planned" }] },
-        ]),
-      },
-      { type: 1, name: "reopen", description: "Reopen an issue or PR", options: target() },
-    ],
-  },
 ];
 
 const res = await fetch(`https://discord.com/api/v10/applications/${app}/guilds/${guild}/commands`, {

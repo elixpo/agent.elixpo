@@ -1,15 +1,19 @@
 /**
  * What Lumi may do on GitHub, and for whom.
  *
- * - Everyone: open a new issue (Lumi drafts it, the member confirms it).
- * - Mentors and admins: also edit any issue or pull request (title, description, labels,
- *   assignees), comment, close and reopen.
+ * /ask plans actions; this file decides which of them the asker may run, shows them for
+ * confirmation and runs them. The asker's tier comes from their Discord roles and permissions,
+ * checked again when they press Confirm, never from what a message says.
  *
- * The tier comes from the member's Discord roles and permissions, never from what a message says.
+ * - Everyone: open a new issue.
+ * - Mentors and admins: also rename, edit descriptions, comment, label, assign, close and reopen
+ *   any issue or pull request.
  * Lumi never writes code or opens pull requests. Every action is logged to #mod-log.
  */
 
 import type { Env, Json } from "./env.ts";
+import { PROJECTS } from "./data.ts";
+import { REPOS } from "./repos.ts";
 import { COLOR, UA, card, clip } from "./ui.ts";
 
 export type Tier = "admin" | "mentor" | "member";
@@ -30,6 +34,123 @@ export function tier(member: Json | undefined, env: Env): Tier {
 }
 
 export const canEdit = (t: Tier) => t === "admin" || t === "mentor";
+
+/** Tools, with the arguments the model must give and a line for the prompt. */
+export const TOOLS: Record<string, { staff: boolean; needs: string[]; help: string }> = {
+  open_issue: { staff: false, needs: ["repo", "title", "body"], help: 'open_issue {"repo","title","body"}: open a new issue.' },
+  set_title: { staff: true, needs: ["repo", "number", "title"], help: 'set_title {"repo","number","title"}: rename an issue or pull request.' },
+  edit_description: {
+    staff: true, needs: ["repo", "number", "body"],
+    help: 'edit_description {"repo","number","body","append"}: append (true, default) adds body to the end; false replaces the whole description, so use it only when they gave the full new text.',
+  },
+  comment: { staff: true, needs: ["repo", "number", "body"], help: 'comment {"repo","number","body"}: comment on an issue or pull request.' },
+  add_labels: { staff: true, needs: ["repo", "number", "labels"], help: 'add_labels {"repo","number","labels":[...]}' },
+  remove_labels: { staff: true, needs: ["repo", "number", "labels"], help: 'remove_labels {"repo","number","labels":[...]}' },
+  assign: { staff: true, needs: ["repo", "number", "login"], help: 'assign {"repo","number","login"}: assign a GitHub user.' },
+  close: { staff: true, needs: ["repo", "number"], help: 'close {"repo","number","reason"}: reason "completed" (default) or "not_planned".' },
+  reopen: { staff: true, needs: ["repo", "number"], help: 'reopen {"repo","number"}' },
+};
+
+export const toolsFor = (t: Tier) => Object.keys(TOOLS).filter((name) => canEdit(t) || !TOOLS[name].staff);
+
+export interface Action {
+  tool: string;
+  repo: string;
+  number?: number;
+  title?: string;
+  body?: string;
+  labels?: string[];
+  login?: string;
+  reason?: string;
+  append?: boolean;
+}
+
+const KNOWN_REPOS = new Set(REPOS.map(([name]) => name));
+
+/** Checks one planned action against the asker's tier. Returns the clean action, or why it was refused. */
+export function check(raw: Json, t: Tier): Action | string {
+  const tool = String(raw?.tool || "");
+  const spec = TOOLS[tool];
+  if (!spec) return `I can't do "${clip(tool || "that", 40)}".`;
+  if (spec.staff && !canEdit(t)) return "Only mentors and admins can change existing issues and pull requests.";
+  const named = String(raw.repo || "").replace(/^elixpo\//, "").trim();
+  const repo = PROJECTS[named.toLowerCase()] || named; // "crumb" → "crumb.elixpo"
+  if (!KNOWN_REPOS.has(repo)) return `I don't know a public Elixpo repository called "${clip(repo || "?", 40)}".`;
+  const action: Action = { tool, repo };
+  if (spec.needs.includes("number")) {
+    const n = Number(raw.number);
+    if (!Number.isInteger(n) || n < 1) return `${tool} needs an issue or pull request number.`;
+    action.number = n;
+  }
+  if (spec.needs.includes("title")) {
+    const title = clip(String(raw.title || "").trim(), tool === "open_issue" ? 100 : 256);
+    if (!title) return `${tool} needs a title.`;
+    action.title = title;
+  }
+  if (spec.needs.includes("body")) {
+    const body = clip(String(raw.body || "").trim(), 3500);
+    if (!body) return `${tool} needs some text.`;
+    action.body = body;
+  }
+  if (spec.needs.includes("labels")) {
+    const labels = (Array.isArray(raw.labels) ? raw.labels : String(raw.labels || "").split(","))
+      .map((l: unknown) => clip(String(l).trim(), 50)).filter(Boolean).slice(0, 10);
+    if (!labels.length) return `${tool} needs at least one label.`;
+    action.labels = labels;
+  }
+  if (spec.needs.includes("login")) {
+    const login = String(raw.login || "").replace(/^@/, "").trim();
+    if (!/^[A-Za-z0-9-]{1,39}$/.test(login)) return "That isn't a GitHub username.";
+    action.login = login;
+  }
+  if (tool === "close") action.reason = raw.reason === "not_planned" ? "not_planned" : "completed";
+  if (tool === "edit_description") action.append = raw.append !== false;
+  return action;
+}
+
+/** One line saying what the action will do. */
+export function summary(a: Action): string {
+  const ref = `${a.repo}#${a.number}`;
+  switch (a.tool) {
+    case "open_issue": return `Open an issue in ${a.repo}: “${a.title}”`;
+    case "set_title": return `Rename ${ref} to “${a.title}”`;
+    case "edit_description": return `${a.append ? "Add to" : "Replace"} the description of ${ref}`;
+    case "comment": return `Comment on ${ref}`;
+    case "add_labels": return `Add ${a.labels!.map((l) => `\`${l}\``).join(", ")} to ${ref}`;
+    case "remove_labels": return `Remove ${a.labels!.map((l) => `\`${l}\``).join(", ")} from ${ref}`;
+    case "assign": return `Assign ${ref} to @${a.login}`;
+    case "close": return `Close ${ref} (${a.reason === "not_planned" ? "not planned" : "completed"})`;
+    case "reopen": return `Reopen ${ref}`;
+    default: return a.tool;
+  }
+}
+
+const TAG = "lumi:";
+
+/** The confirmation card for one action. Its footer carries the action, its description the text. */
+export function actionEmbed(a: Action, budget: number): Json {
+  const { body, ...rest } = a;
+  return {
+    title: clip(summary(a), 256),
+    url: a.number ? `https://github.com/elixpo/${a.repo}/issues/${a.number}` : undefined,
+    description: body ? clip(body, budget) : undefined,
+    color: TOOLS[a.tool].staff ? COLOR.warn : COLOR.lumi,
+    footer: { text: TAG + JSON.stringify(rest) },
+  };
+}
+
+/** Reads actions back from a confirmation message Lumi sent (only Lumi can write those embeds). */
+export function actionsFrom(message: Json): Json[] {
+  return (message?.embeds || [])
+    .filter((e: Json) => String(e?.footer?.text || "").startsWith(TAG))
+    .map((e: Json) => {
+      try {
+        return { ...JSON.parse(e.footer.text.slice(TAG.length)), ...(e.description ? { body: e.description } : {}) };
+      } catch {
+        return {};
+      }
+    });
+}
 
 /** Stops text from Discord pinging people on GitHub ("@name" becomes "@\u200bname"). */
 export const neutralise = (text: string) => text.replace(/@(?=[A-Za-z0-9])/g, "@\u200b");
@@ -66,69 +187,57 @@ export async function gh(env: Env, method: string, path: string, body?: unknown)
   return res.status === 204 ? {} : res.json();
 }
 
-export async function createIssue(env: Env, repo: string, title: string, body: string, who: string): Promise<Json> {
-  const footer = `\n\n---\n<sub>Opened from the Elixpo Discord by **${neutralise(who)}** through Lumi.</sub>`;
-  return gh(env, "POST", `/repos/${env.GITHUB_ORG}/${repo}/issues`, {
-    title: neutralise(title),
-    body: neutralise(body) + footer,
-  });
-}
-
 export interface Result {
-  done: string; // what happened, one line
+  done: string;
   url: string;
 }
 
-/** Runs one /gh subcommand. The caller has already checked the tier. */
-export async function staffAction(env: Env, sub: string, repo: string, number: number, opts: Json, who: string): Promise<Result> {
-  const base = `/repos/${env.GITHUB_ORG}/${repo}/issues/${number}`;
-  const url = `https://github.com/${env.GITHUB_ORG}/${repo}/issues/${number}`;
-  const ref = `${repo}#${number}`;
-  switch (sub) {
-    case "title": {
-      const title = clip(String(opts.text || "").trim(), 256);
-      if (!title) throw new Error("the new title is empty");
-      await gh(env, "PATCH", base, { title });
-      return { done: `Renamed ${ref} to “${title}”`, url };
-    }
-    case "describe": {
-      await gh(env, "PATCH", base, { body: String(opts.text || "") });
-      return { done: `Updated the description of ${ref}`, url };
+/** Runs one checked action. Members' text is neutralised; staff may @mention on purpose. */
+export async function run(env: Env, a: Action, who: string, t: Tier): Promise<Result> {
+  const org = env.GITHUB_ORG;
+  if (a.tool === "open_issue") {
+    const text = canEdit(t) ? a.body! : neutralise(a.body!);
+    const footer = `\n\n---\n<sub>Opened from the Elixpo Discord by **${neutralise(who)}** through Lumi.</sub>`;
+    const issue = await gh(env, "POST", `/repos/${org}/${a.repo}/issues`, { title: canEdit(t) ? a.title : neutralise(a.title!), body: text + footer });
+    return { done: `Opened ${a.repo}#${issue.number}: ${a.title}`, url: issue.html_url };
+  }
+  const base = `/repos/${org}/${a.repo}/issues/${a.number}`;
+  const url = `https://github.com/${org}/${a.repo}/issues/${a.number}`;
+  const ref = `${a.repo}#${a.number}`;
+  switch (a.tool) {
+    case "set_title":
+      await gh(env, "PATCH", base, { title: a.title });
+      return { done: `Renamed ${ref} to “${a.title}”`, url };
+    case "edit_description": {
+      let body = a.body!;
+      if (a.append) {
+        const current = String((await gh(env, "GET", base)).body || "").trimEnd();
+        body = current ? `${current}\n\n${body}` : body;
+      }
+      await gh(env, "PATCH", base, { body });
+      return { done: `${a.append ? "Added to" : "Replaced"} the description of ${ref}`, url };
     }
     case "comment": {
-      const text = String(opts.text || "").trim();
-      if (!text) throw new Error("the comment is empty");
-      const sign = `\n\n<sub>— ${neutralise(who)}, through Lumi on Discord</sub>`;
-      const c = await gh(env, "POST", `${base}/comments`, { body: text + sign }); // staff may @mention on purpose
+      const c = await gh(env, "POST", `${base}/comments`, { body: `${a.body}\n\n<sub>— ${neutralise(who)}, through Lumi on Discord</sub>` });
       return { done: `Commented on ${ref}`, url: c.html_url || url };
     }
-    case "label": {
-      const names = String(opts.labels || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10);
-      if (!names.length) throw new Error("no labels given");
-      if (opts.action === "remove") {
-        for (const n of names) await gh(env, "DELETE", `${base}/labels/${encodeURIComponent(n)}`);
-        return { done: `Removed ${names.map((n) => `\`${n}\``).join(", ")} from ${ref}`, url };
-      }
-      await gh(env, "POST", `${base}/labels`, { labels: names });
-      return { done: `Added ${names.map((n) => `\`${n}\``).join(", ")} to ${ref}`, url };
-    }
-    case "assign": {
-      const login = String(opts.login || "").replace(/^@/, "").trim();
-      if (!/^[A-Za-z0-9-]{1,39}$/.test(login)) throw new Error("that isn't a GitHub username");
-      await gh(env, "POST", `${base}/assignees`, { assignees: [login] });
-      return { done: `Assigned ${ref} to @${login}`, url };
-    }
-    case "close": {
-      const reason = opts.reason === "not_planned" ? "not_planned" : "completed";
-      await gh(env, "PATCH", base, { state: "closed", state_reason: reason });
-      return { done: `Closed ${ref} (${reason === "not_planned" ? "not planned" : "completed"})`, url };
-    }
-    case "reopen": {
+    case "add_labels":
+      await gh(env, "POST", `${base}/labels`, { labels: a.labels });
+      return { done: `Added ${a.labels!.join(", ")} to ${ref}`, url };
+    case "remove_labels":
+      for (const l of a.labels!) await gh(env, "DELETE", `${base}/labels/${encodeURIComponent(l)}`);
+      return { done: `Removed ${a.labels!.join(", ")} from ${ref}`, url };
+    case "assign":
+      await gh(env, "POST", `${base}/assignees`, { assignees: [a.login] });
+      return { done: `Assigned ${ref} to @${a.login}`, url };
+    case "close":
+      await gh(env, "PATCH", base, { state: "closed", state_reason: a.reason });
+      return { done: `Closed ${ref}`, url };
+    case "reopen":
       await gh(env, "PATCH", base, { state: "open" });
       return { done: `Reopened ${ref}`, url };
-    }
     default:
-      throw new Error(`unknown action ${sub}`);
+      throw new Error(`unknown action ${a.tool}`);
   }
 }
 

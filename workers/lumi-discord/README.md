@@ -4,37 +4,44 @@ Lumi runs as a Cloudflare Worker. Discord sends every slash command, button pres
 
 ## What she does
 
-| Command | Who | What happens |
-|---|---|---|
-| `/ask <question> [private]` | Everyone | Lumi answers from Elixpo's context. The answer is public unless `private` is set. |
-| Right-click a message → Apps → **Ask Lumi** | Everyone | Lumi explains or answers that message. Only the person who asked sees the reply. |
-| `/status` | Everyone | Health and 24-hour uptime of every service on status.elixpo.com |
-| `/warmups [project]` | Everyone | Open, unassigned `warm-up` issues |
-| `/changelog <project>` | Everyone | The latest merged pull requests in a project |
-| `/ideas` | Everyone | The GSoC 2027 ideas, with hours, level and mentors |
-| `/links` | Everyone | Elixpo's important links |
-| `/issue <project>` | Everyone | 1. A form asks what the problem or idea is. 2. Lumi drafts a clear issue and shows it privately. 3. The member confirms. 4. Lumi opens the issue and posts its number in the channel. |
-| `/gh title\|describe\|comment\|label\|assign\|close\|reopen` | Mentors and admins | Changes any issue or pull request in a project. |
-| `/help` | Everyone | All of the above, shown only to the person who asked. Mentors and admins also see `/gh`. |
+**`/ask` is the one command for everything.** People say it all in one go: a question, or what to change on GitHub and where. One model call answers and plans the GitHub actions they asked for.
 
-### Who can do what on GitHub
+- **Answers** appear in the channel, or only to the asker with `private: True`.
+- **Planned changes** go to the asker as a private confirmation. It shows each change in full: the issue text, the new title, the comment. Nothing happens until they press **Confirm**.
+- **On Confirm,** Lumi checks the asker's role again, runs each change in order, posts a one-line result in the channel and logs each change in `#mod-log`.
+
+| Asker | What `/ask` can do on GitHub |
+|---|---|
+| Everyone | Open a new issue. Lumi writes a clear title and sections from what they said. |
+| Mentors and admins | Also rename, add to or replace descriptions, comment, add or remove labels, assign, close and reopen any issue or pull request in a public Elixpo repository. |
+
+**Example requests:**
+- *how do I start contributing to Crumb?*
+- *the LixSketch export button crashes on Firefox when the canvas is empty, please open an issue*
+- *rename crumb.elixpo#12 to "Sandbox: deny network by default", label it security and assign octocat* (mentors and admins)
+
+**Other commands:** `/status`, `/changelog <project>`, `/warmups [project]`, `/ideas`, `/links` and `/help`. Right-click a message → Apps → **Ask Lumi** to have it explained privately.
+
+### Who can do what
 
 - **Admins:** anyone with Discord's Administrator permission.
-- **Mentors:** anyone with a role listed in `STAFF_ROLE_IDS` in `wrangler.jsonc` (currently Maintainer and GSoC Mentor).
-- **Everyone else** can only open new issues.
+- **Mentors:** anyone with a role in `STAFF_ROLE_IDS` (`wrangler.jsonc`; currently Maintainer and GSoC Mentor).
+- **Everyone else:** can open issues only.
 
-Lumi checks the person's Discord roles on every request, including button presses and form submissions. What a message claims doesn't count. Discord also hides `/gh` from members without Manage Messages.
+Three layers enforce this:
+1. The model is only offered the tools the asker may use.
+2. Every planned action is checked against the asker's role (`check` in `src/github.ts`).
+3. The check runs again when Confirm is pressed.
 
-Every GitHub action is logged in `#mod-log` through the **Lumi Audit** webhook, with who asked and a link. Lumi never writes code and never opens pull requests.
+What a message claims doesn't count. Lumi never writes code and never opens pull requests.
 
-Issues opened through `/issue` end with "Opened from the Elixpo Discord by *name* through Lumi". Lumi changes `@name` mentions in them so they don't notify people on GitHub.
+Issues that members open end with "Opened from the Elixpo Discord by *name* through Lumi", and their `@mentions` are changed so they don't notify anyone on GitHub. Mentors' and admins' text is posted as written.
 
 ### Cost
 
-- **Text model:** `/ask`, Ask Lumi and the `/issue` draft each make one call to `openai/gpt-5.4-nano` through Pollinations. A call costs about 0.0004 pollen.
+- **Text model:** one call to `openai/gpt-5.4-nano` through Pollinations per `/ask` or Ask Lumi, whether it answers, plans or both. A call costs about 0.0004 pollen.
 - **Rate limit:** each person can use those commands 5 times a minute.
 - **Everything else** is a Cloudflare free-tier Worker plus public APIs.
-- **If the model is down,** `/issue` uses the member's own words as the draft.
 
 ### What Lumi knows
 
@@ -60,8 +67,8 @@ The server itself is built by [`discord/setup_discord.py`](../../discord/README.
    | Secret | For |
    |---|---|
    | `DISCORD_PUBLIC_KEY` | Required. Discord Developer Portal → General Information → Public Key. |
-   | `POLLINATIONS_KEY` | `/ask`, Ask Lumi and the issue drafts |
-   | `GITHUB_WRITE_TOKEN` | `/issue` and `/gh`. A fine-grained token for the elixpo organisation with Issues and Pull requests set to read and write. Nothing else. |
+   | `POLLINATIONS_KEY` | `/ask` and Ask Lumi |
+   | `GITHUB_WRITE_TOKEN` | The GitHub actions `/ask` plans. A fine-grained token for the elixpo organisation with Issues and Pull requests set to read and write. Nothing else. |
    | `AUDIT_WEBHOOK` | The Lumi Audit webhook URL from `~/.config/elixpo-discord/webhooks.json` (the `mod-log` entry) |
    | `GITHUB_TOKEN` | A token with no scopes, for a higher GitHub read limit |
 
@@ -79,8 +86,8 @@ To add a command:
 | File | Holds |
 |---|---|
 | `src/index.ts` | Signature check, routing, and the read-only replies |
-| `src/ai.ts` | `/ask`, Ask Lumi and issue drafts |
-| `src/github.ts` | Permission tiers, GitHub actions and the audit log |
+| `src/ai.ts` | The `/ask` planner (answer and actions in one call) and Ask Lumi |
+| `src/github.ts` | Roles, the tools and their checks, the confirmation cards, running actions, the audit log |
 | `src/ui.ts` | Cards, buttons and notices |
 | `src/data.ts` | Projects and ideas |
 
@@ -92,7 +99,7 @@ The tests mock `fetch` and sign requests with a throwaway key, so they need no D
 - the signature check;
 - cards and buttons;
 - `/status`;
-- `/ask` and Ask Lumi;
-- the whole `/issue` flow;
-- `/gh` permissions;
+- `/ask` answers, planned actions and refusals;
+- Confirm, Cancel and the role re-check on Confirm;
+- several changes in one request;
 - the audit log.

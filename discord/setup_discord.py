@@ -400,11 +400,12 @@ def more_posts():
     return [
         ("events", "📅 **Events**", embed("Events", "Office hours, talks and community calls are announced here, with times in UTC. Pick **Events** in Channels & Roles to be pinged.")),
         ("bot-commands", "🤖 **Lumi's commands**", embed("Lumi, Elixpo's panda", "\n".join([
-            "**Ask:** `/ask <question>` anything about Elixpo · right-click a message → Apps → **Ask Lumi**",
-            "**Explore:** `/status` service health · `/changelog <project>` recent merges · `/ideas` GSoC 2027 ideas · `/links`",
-            "**Contribute:** `/warmups [project]` open warm-up issues · `/issue <project>` describe a bug or idea and Lumi opens a clear GitHub issue",
-            "**Mentors and admins:** `/gh` edits issues and pull requests; every action is logged in #mod-log",
-            "`/help` shows all of this, only to you.",
+            "**`/ask`** is the one command for everything. Say it all in one go:",
+            "• a question: *how do I start contributing to Crumb?*",
+            "• a new issue: *the LixSketch export button crashes on Firefox, please open an issue*",
+            "• mentors and admins can also ask her to rename, describe, comment on, label, assign, close or reopen any issue or PR",
+            "Lumi shows exactly what she'll change and waits for **Confirm**. Every change is logged in #mod-log.",
+            "**Also:** `/status` · `/changelog <project>` · `/warmups [project]` · `/ideas` · `/links` · right-click a message → Apps → **Ask Lumi** · `/help`",
         ]))),
     ]
 

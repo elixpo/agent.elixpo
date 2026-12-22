@@ -5,16 +5,18 @@
  * the Ed25519 signature and answers. Nothing stays running, so it costs nothing while idle.
  *
  * - Reads: /status, /warmups, /changelog, /ideas, /links, /help (public data only).
- * - Answers: /ask and "Ask Lumi" on a message, with one small text model and a fixed Elixpo context.
- * - Acts on GitHub, by role: anyone can open an issue with /issue (Lumi drafts it, they confirm);
- *   mentors and admins can edit issues and pull requests with /gh. Every action goes to #mod-log.
+ * - /ask is the one place to ask for anything: Lumi answers from a fixed Elixpo context and, in the
+ *   same model call, plans the GitHub actions the person asked for. Which actions are allowed depends
+ *   on their Discord role: anyone can open an issue; mentors and admins can also edit issues and pull
+ *   requests. Nothing changes until they press Confirm, and every action goes to #mod-log.
+ * - "Ask Lumi" on a message explains it, privately.
  * Feeds (#status, #pr-updates, #announcements) are posted separately through channel webhooks.
  */
 
-import { aboutReply, askReply, draftIssue } from "./ai.ts";
+import { aboutReply, plan } from "./ai.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
-import { asker, audit, canEdit, createIssue, gh, staffAction, tier } from "./github.ts";
+import { type Action, type Tier, actionEmbed, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
 import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, notice } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
@@ -66,16 +68,6 @@ function option(data: Json, name: string): any {
   const opts: Json[] = data.options || [];
   const sub = opts.find((o) => o.type === 1);
   return (sub ? sub.options || [] : opts).find((o: Json) => o.name === name)?.value;
-}
-
-/** A text field of a submitted form. */
-export function field(data: Json, id: string): string {
-  for (const row of data.components || []) {
-    for (const c of row.components || (row.component ? [row.component] : [])) {
-      if (c.custom_id === id) return String(c.value ?? "");
-    }
-  }
-  return "";
 }
 
 // ── Read-only replies ─────────────────────────────────────────────────────────
@@ -204,30 +196,26 @@ export function linksReply(env: Env): Json {
 
 export function helpReply(staff = false): Json {
   const groups: [string, string[]][] = [
-    ["💬 Ask", [
-      "`/ask <question>` anything about Elixpo, its projects or GSoC 2027",
-      "Right-click a message → **Apps → Ask Lumi** to get it explained (only you see the answer)",
+    ["💬 Ask me anything, or ask me to do it", [
+      "`/ask` with everything in one go. For example:",
+      "• *how do I start contributing to Crumb?*",
+      "• *the LixSketch export button crashes on Firefox when the canvas is empty, please open an issue*",
+      staff
+        ? "• *rename crumb.elixpo#12 to \"Sandbox: deny network by default\", label it security and assign octocat*"
+        : "• Changing existing issues and pull requests is for mentors and admins.",
+      "I show you exactly what I'll change and wait for **Confirm**. Add `private: True` to keep the answer to yourself.",
+      "Right-click a message → **Apps → Ask Lumi** to get it explained, privately.",
     ]],
-    ["🔎 Explore", [
-      "`/status` health of every Elixpo service",
-      "`/changelog <project>` what was merged lately",
-      "`/ideas` the GSoC 2027 ideas, hours and mentors",
-      "`/links` every link in one place",
-    ]],
-    ["🧩 Contribute", [
-      "`/warmups [project]` open, unassigned warm-up issues",
-      "`/issue <project>` describe a bug or idea; Lumi turns it into a clear GitHub issue and opens it once you confirm",
+    ["🔎 Look things up", [
+      "`/status` health of every Elixpo service · `/changelog <project>` latest merges",
+      "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links`",
     ]],
   ];
-  if (staff) {
-    groups.push(["🛡️ Mentors and admins", [
-      "`/gh title|describe|comment|label|assign|close|reopen` change any issue or pull request; each action is logged in #mod-log",
-    ]]);
-  }
+  if (staff) groups.push(["🛡️ Mentors and admins", ["Every change I make for you is logged in #mod-log."]]);
   return {
     embeds: [card({
       title: "👋 Hi, I'm Lumi",
-      description: "Elixpo's panda on Discord. I answer questions, look things up, and open GitHub issues for you.",
+      description: "Elixpo's panda on Discord. I answer questions and take care of GitHub chores for you.",
       color: COLOR.lumi,
       thumbnail: ELIXPO_ICON,
       fields: groups.map(([name, lines]) => ({ name, value: lines.join("\n") })),
@@ -237,32 +225,81 @@ export function helpReply(staff = false): Json {
   };
 }
 
-// ── Issues ─────────────────────────────────────────────────────────────────────
+// ── /ask ─────────────────────────────────────────────────────────────────────
 
-export function issueModal(project: string): Json {
-  const name = LOOK[project]?.name ?? PROJECTS[project];
+/** The answer card, plus a note on anything Lumi refused to plan. */
+export function answerCard(question: string, reply: string, refused: string[]): Json {
+  const note = refused.length ? `\n\n-# ${[...new Set(refused)].join(" ")}` : "";
   return {
-    custom_id: `issue:${project}`,
-    title: clip(`New issue for ${name}`, 45),
-    components: [
-      { type: 1, components: [{ type: 4, custom_id: "title", label: "Title (optional, Lumi can write one)", style: 1, max_length: 100, required: false, placeholder: "Login button does nothing on Firefox" }] },
-      { type: 1, components: [{ type: 4, custom_id: "details", label: "What's the problem or idea?", style: 2, min_length: 20, max_length: 3000, required: true, placeholder: "What you did, what happened, what you expected. Paste errors and links." }] },
-    ],
+    embeds: [card({
+      title: `💬 ${clip(question.replace(/\s+/g, " "), 200)}`,
+      description: clip((reply || "Done thinking, but I have nothing to add.") + note, 4096),
+      color: COLOR.lumi,
+      footer: "Lumi answers from Elixpo's docs and can be wrong",
+    })],
   };
 }
 
-const KIND: Record<string, string> = { bug: "🐞 Bug", feature: "✨ Feature", docs: "📚 Docs", question: "❓ Question" };
-
-export async function issuePreview(env: Env, project: string, title: string, details: string): Promise<Json> {
-  const repo = PROJECTS[project];
-  const draft = await draftIssue(env, repo, title, details);
+/** The private confirmation: one card per action and Confirm / Cancel. Discord allows 6000 characters in all. */
+export function confirmMessage(planned: Action[]): Json {
+  const budget = Math.floor(4800 / Math.max(planned.length, 1));
   return {
-    embeds: [card({
-      title: draft.title, description: draft.body, color: COLOR.lumi,
-      footer: `Draft for ${env.GITHUB_ORG}/${repo} · ${KIND[draft.kind] ?? draft.kind} · only you can see this`,
-    })],
-    components: actions(["Open the issue", `issue-ok:${project}`, 3, "✅"], ["Cancel", "issue-no", 2]),
+    content: `**Confirm ${planned.length === 1 ? "this change" : `these ${planned.length} changes`}?** Only you can see this.`,
+    embeds: planned.map((a) => actionEmbed(a, budget)),
+    components: actions(["Confirm", "ask-ok", 3, "✅"], ["Cancel", "ask-no", 2]),
+    flags: EPHEMERAL,
   };
+}
+
+/** Plans, then answers in place; any actions go to a private confirmation. */
+async function ask(env: Env, appId: string, token: string, question: string, t: Tier): Promise<void> {
+  let planned: Action[] = [];
+  try {
+    const p = await plan(env, question, t);
+    const refused: string[] = [];
+    for (const raw of p.actions) {
+      const checked = check(raw, t);
+      if (typeof checked === "string") refused.push(checked);
+      else planned.push(checked);
+    }
+    await patchOriginal(appId, token, answerCard(question, p.reply, refused));
+  } catch (err) {
+    await patchOriginal(appId, token, errorReply((err as Error).message));
+    return;
+  }
+  if (planned.length) await postFollowUp(appId, token, confirmMessage(planned));
+}
+
+/** Runs confirmed actions one by one, re-checking each against the presser's role. */
+async function confirm(env: Env, appId: string, token: string, raws: Json[], t: Tier, who: { id: string; name: string }): Promise<void> {
+  const lines: string[] = [];
+  const done: { text: string; url: string }[] = [];
+  for (const raw of raws) {
+    const a = check(raw, t);
+    if (typeof a === "string") {
+      lines.push(`⛔ ${a}`);
+      continue;
+    }
+    try {
+      const r = await run(env, a, who.name, t);
+      lines.push(`✅ [${r.done}](${r.url})`);
+      done.push({ text: r.done, url: r.url });
+      await audit(env, who, t, r.done, r.url);
+    } catch (err) {
+      lines.push(`⚠️ ${(err as Error).message}`);
+    }
+  }
+  const ok = done.length === raws.length;
+  await patchOriginal(appId, token, {
+    content: "",
+    embeds: [card({ title: ok ? "Done" : done.length ? "Partly done" : "Nothing changed", description: lines.join("\n"), color: ok ? COLOR.ok : COLOR.warn })],
+    components: [],
+  });
+  if (done.length) {
+    await postFollowUp(appId, token, {
+      content: `🐼 For <@${who.id}>: ${done.map((d) => `[${clip(d.text, 120)}](<${d.url}>)`).join(" · ")}`,
+    });
+  }
 }
 
 // ── Discord plumbing ───────────────────────────────────────────────────────────
@@ -306,11 +343,6 @@ async function tooFast(env: Env, userId: string): Promise<boolean> {
 }
 
 const SLOW_DOWN = notice("One moment", "You're going a little fast. Try again in a minute.", COLOR.warn);
-const STAFF_ONLY = notice(
-  "Mentors and admins only",
-  "Only mentors and admins can change existing issues and pull requests through Lumi. You can open a new issue with `/issue`.",
-  COLOR.warn,
-);
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -331,57 +363,20 @@ export default {
       return json(privately ? { type: 5, data: { flags: EPHEMERAL } } : { type: 5 }); // "Lumi is thinking…"
     };
 
-    // Buttons on the issue preview.
+    // Confirm / Cancel on a planned change (the message is private to the asker).
     if (interaction.type === 3) {
       const id = String(data.custom_id || "");
-      if (id === "issue-no") return json({ type: 7, data: { embeds: [card({ title: "Cancelled", description: "Nothing was opened.", color: COLOR.warn })], components: [] } });
-      if (id.startsWith("issue-ok:")) {
-        const project = id.slice("issue-ok:".length);
-        const repo = PROJECTS[project];
-        const draft = interaction.message?.embeds?.[0];
-        if (!repo || !draft?.title) return reply(notice("That draft has expired", "Run `/issue` again.", COLOR.warn));
-        ctx.waitUntil((async () => {
-          try {
-            const issue = await createIssue(env, repo, draft.title, draft.description || "", who.name);
-            await patchOriginal(appId, token, {
-              embeds: [card({ title: `✅ Opened ${repo}#${issue.number}`, url: issue.html_url, description: `**${draft.title}**\nThanks! Maintainers will triage it there.`, color: COLOR.ok })],
-              components: buttons(["Open on GitHub", issue.html_url, "🐙"]),
-            });
-            await postFollowUp(appId, token, {
-              content: `📝 <@${who.id}> opened **${repo}#${issue.number}**: [${clip(draft.title, 150)}](<${issue.html_url}>)`,
-            });
-            await audit(env, who, tier(interaction.member, env), `Opened ${repo}#${issue.number}`, issue.html_url);
-          } catch (err) {
-            await patchOriginal(appId, token, { ...errorReply((err as Error).message), components: [] });
-          }
-        })());
-        // Remove the buttons at once, so a second click can't open the issue twice.
-        return json({ type: 7, data: { embeds: [{ ...draft, footer: { text: "Opening the issue…" } }], components: [] } });
+      if (id === "ask-no") {
+        return json({ type: 7, data: { content: "", embeds: [card({ title: "Cancelled", description: "Nothing was changed.", color: COLOR.warn })], components: [] } });
       }
-      return reply(notice("That button has expired", "Run the command again.", COLOR.warn));
-    }
-
-    // Submitted forms.
-    if (interaction.type === 5) {
-      const id = String(data.custom_id || "");
-      if (id.startsWith("issue:")) {
-        const project = id.slice("issue:".length);
-        if (!PROJECTS[project]) return reply(notice("Unknown project", "Pick one from the list.", COLOR.down));
-        return deferred(() => issuePreview(env, project, field(data, "title").trim(), field(data, "details").trim()), true);
+      if (id === "ask-ok") {
+        const raws = actionsFrom(interaction.message);
+        if (!raws.length) return reply(notice("That has expired", "Ask again with `/ask`.", COLOR.warn));
+        ctx.waitUntil(confirm(env, appId, token, raws, tier(interaction.member, env), who));
+        // Remove the buttons at once, so a second press can't run the changes twice.
+        return json({ type: 7, data: { content: "Working on it…", embeds: interaction.message.embeds, components: [] } });
       }
-      if (id.startsWith("gh-describe:")) {
-        const t = tier(interaction.member, env);
-        if (!canEdit(t)) return reply(STAFF_ONLY);
-        const [, project, num] = id.split(":");
-        const repo = PROJECTS[project];
-        if (!repo) return reply(notice("Unknown project", "Pick one from the list.", COLOR.down));
-        return deferred(async () => {
-          const result = await staffAction(env, "describe", repo, Number(num), { text: field(data, "body") }, who.name);
-          await audit(env, who, t, result.done, result.url);
-          return { embeds: [card({ title: `✅ ${result.done}`, url: result.url, color: COLOR.ok })], components: buttons(["Open on GitHub", result.url, "🐙"]) };
-        }, true);
-      }
-      return reply(notice("That form has expired", "Run the command again.", COLOR.warn));
+      return reply(notice("That button has expired", "Ask again with `/ask`.", COLOR.warn));
     }
 
     if (interaction.type !== 2) return reply(notice("Unsupported", "I don't know how to handle that yet.", COLOR.warn));
@@ -410,46 +405,9 @@ export default {
         const question = String(option(data, "question") || "").trim();
         if (!question) return reply(notice("Ask me something", "Try `/ask how do I start contributing?`"));
         if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
-        return deferred(() => askReply(env, question), Boolean(option(data, "private")));
-      }
-      case "issue": {
-        const project = String(option(data, "project") || "");
-        if (!PROJECTS[project]) return reply(notice("Unknown project", "Pick one from the list.", COLOR.down));
-        if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
-        return json({ type: 9, data: issueModal(project) });
-      }
-      case "gh": {
-        const t = tier(interaction.member, env);
-        if (!canEdit(t)) return reply(STAFF_ONLY);
-        const sub = (data.options || [])[0]?.name as string;
-        const project = String(option(data, "project") || "");
-        const repo = PROJECTS[project];
-        const number = Number(option(data, "number"));
-        if (!repo || !Number.isInteger(number) || number < 1) return reply(notice("Check the target", "Pick a project and an issue or PR number.", COLOR.down));
-        if (sub === "describe") {
-          // Open a form pre-filled with the current description (left empty if GitHub is slow).
-          let current = "";
-          try {
-            const issue = await Promise.race([
-              gh(env, "GET", `/repos/${env.GITHUB_ORG}/${repo}/issues/${number}`),
-              new Promise<never>((_, no) => setTimeout(() => no(new Error("slow")), 1500)),
-            ]);
-            current = String(issue.body || "");
-          } catch {
-            current = "";
-          }
-          return json({ type: 9, data: {
-            custom_id: `gh-describe:${project}:${number}`,
-            title: clip(`Description of ${repo}#${number}`, 45),
-            components: [{ type: 1, components: [{ type: 4, custom_id: "body", label: "Description (replaces the current one)", style: 2, max_length: 4000, required: false, value: clip(current, 4000) }] }],
-          } });
-        }
-        const opts = { text: option(data, "text"), labels: option(data, "labels"), action: option(data, "action"), reason: option(data, "reason"), login: option(data, "login") };
-        return deferred(async () => {
-          const result = await staffAction(env, sub, repo, number, opts, who.name);
-          await audit(env, who, t, result.done, result.url);
-          return { embeds: [card({ title: `✅ ${clip(result.done, 250)}`, url: result.url, color: COLOR.ok })], components: buttons(["Open on GitHub", result.url, "🐙"]) };
-        }, true);
+        const privately = Boolean(option(data, "private"));
+        ctx.waitUntil(ask(env, appId, token, question, tier(interaction.member, env)));
+        return json(privately ? { type: 5, data: { flags: EPHEMERAL } } : { type: 5 });
       }
       default:
         return reply({ ...helpReply(), content: "I don't know that command yet. Here's what I can do:" });
