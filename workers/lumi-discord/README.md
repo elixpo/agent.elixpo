@@ -17,6 +17,8 @@ The feeds are separate: they post through channel webhooks, not through this Wor
 - `#status` and `#infra-alerts` come from `scripts/lumi_status_watch.py` in elixpo/status.elixpo.
 - `#pr-updates` comes from the merge-memory job in this repo.
 
+The server itself (roles, channels, permissions, pinned posts, onboarding, webhooks) is built by [`discord/setup_discord.py`](../../discord/README.md).
+
 ## Set up once
 
 1. Deploy: push to `main`, which runs `.github/workflows/deploy-lumi.yml`. To deploy by hand, run `npx wrangler deploy` in this folder.
