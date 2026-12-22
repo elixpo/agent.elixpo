@@ -31,6 +31,8 @@ Lumi runs as a Cloudflare Worker. Discord sends every slash command, button pres
 
 **Other commands:** `/status`, `/changelog <project>`, `/warmups [project]`, `/ideas`, `/links` and `/help`. Right-click a message → Apps → **Ask Lumi** to have it explained privately.
 
+**Morning digest:** `/digest on` (anyone outside the core team adds `github:<username>`). Lumi opens your own thread, private where the channel allows it, and every day at 09:00 IST posts the PRs waiting for your review, what's assigned to you and your open PRs. A day with nothing waiting stays quiet. `/digest now` posts one at once, and `/digest off` stops it. Subscriptions live in the `LumiDigest` Durable Object, and the `30 3 * * *` cron sends them. Set `GITHUB_TOKEN` so the morning run can go faster than 10 searches a minute.
+
 ### Who can do what
 
 - **Admins:** anyone with Discord's Administrator permission.
