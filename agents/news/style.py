@@ -144,8 +144,9 @@ def lettering_clause(style: dict, title: str = "", subtitle: str = "", notes: li
         parts.append(f"a small wooden sign on the {side} edge, lettered {_quoted(note)}")
     parts.append(f"small neat lettering in the bottom-right corner, {_quoted(url)}")
     return (f"Text in the picture: {'; '.join(parts)}. All lettering in {' '.join(cfg['style'].split())}, "
-            "spelled exactly as quoted, every letter clear. No other words anywhere; the only other "
-            "lettering is the white E on Lumi's badge. Leave the bottom-left corner plain.")
+            "spelled exactly as quoted, every letter clear. No other words anywhere, not even on screens, "
+            "books or boxes; the only other lettering is the white E on Lumi's badge. Leave the bottom-left "
+            "corner plain.")
 
 
 def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", activity: str | None = None,

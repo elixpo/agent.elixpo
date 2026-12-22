@@ -30,7 +30,7 @@ references:
   default: brand/references/summer-barbecue-2026.jpg
 
 base:
-  format: 16:9 landscape, 1920x1080
+  format: 16:9 landscape
   medium: >-
     hand-drawn storybook illustration, soft brown ink linework, warm gouache and watercolour
     fill, light paper grain, gentle hand-coloured shading, cosy and friendly
@@ -51,7 +51,7 @@ base:
   # Said positively: listing "text, words, logo, URL" as things to avoid makes some models draw them.
   lettering_rule: >-
     The only lettering anywhere in the picture is the white E on Lumi's badge; the sky,
-    signs, books and every other surface are blank
+    signs, books, screens and every other surface are blank
   lighting: soft daylight, warm glow from lanterns or lights where the theme has them
   avoid: >-
     photorealism, 3D render, anime shading, glossy plastic look, neon, harsh shadows, dark,

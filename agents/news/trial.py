@@ -49,7 +49,10 @@ from agents.news import style as art
 from agents.news.compose import Compositor, Lettering, compose_file
 
 API = "https://gen.pollinations.ai"
-DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7"  # settled 22 Dec 2026: best Lumi, spells reliably
+# 22 Dec 2026: flash matched 2.7 on lettering and Lumi at 1280x720 for ~0.0095 pollen a post
+# (2.7: ~0.032 at 1280x720, ~0.066 at 1920x1080). 2.7 is the automatic fallback.
+DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
+FALLBACK_IMAGE_MODEL = "microsoft/mai-image-2.7"
 OUT = settings.root / "news-trials"
 # References are served from the PR #90 branch until it merges; then switch it to "main".
 RAW = "https://raw.githubusercontent.com/elixpo/agent.elixpo/feat/news-calendar-art-style/"
@@ -789,6 +792,12 @@ def make_post(args) -> dict:
     theme, direction, prompt, reference = _image_setup(args, news)
     out = _run_dir("post", args.model)
     result = _generate(args.model, entry, prompt, args, args.seed, reference, out, _lettering(args, direction))
+    if result.get("error") and args.model != FALLBACK_IMAGE_MODEL:
+        print(f"{args.model} failed ({result['error'][:120]}); retrying with {FALLBACK_IMAGE_MODEL}",
+              file=sys.stderr)
+        fallback = _check_free("image", FALLBACK_IMAGE_MODEL, args.allow_paid)
+        result = _generate(FALLBACK_IMAGE_MODEL, fallback, prompt, args, args.seed, reference, out,
+                           _lettering(args, direction))
     if result.get("error"):
         raise RuntimeError(f"image generation failed: {result['error']}")
     caption = write_caption(args.caption_model or args.director, news, theme, style, args.timeout)
@@ -944,8 +953,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--reference", default="auto",
                        help="auto (per season, from art_style.yaml), a public image URL, or 'none'")
         p.add_argument("--seed", type=int, default=42)
-        p.add_argument("--width", type=int, default=1920)
-        p.add_argument("--height", type=int, default=1080)
+        # 1280x720 costs half of 1920x1080 on mai-image-2.7 (1020 vs 2025 output tokens) and is
+        # more than Instagram (1080 wide) or LinkedIn (1200 wide) show.
+        p.add_argument("--width", type=int, default=1280)
+        p.add_argument("--height", type=int, default=720)
         p.add_argument("--timeout", type=float, default=300)
         p.add_argument("--title", default="", help="headline, lettered on the ribbon")
         p.add_argument("--subtitle", default="")
