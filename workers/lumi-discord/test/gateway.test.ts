@@ -190,4 +190,19 @@ describe("LumiGateway", () => {
     assert.notEqual(gw.ws, null);
     assert.ok(first);
   });
+
+  test("a drop followed by a reconnect shows connected and the last error", async () => {
+    const { gw } = fakeGateway({ me: ME, error: "2026-01-01T00:00:00.000Z closed 1006" });
+    const body = await (await gw.fetch(new Request("https://lumi.test/gateway"))).text();
+    assert.equal(body, `connected, logged in as ${ME}; last error: 2026-01-01T00:00:00.000Z closed 1006`);
+  });
+
+  test("after a clean READY, no stale error is shown", async () => {
+    const { gw, store } = fakeGateway({ error: "2026-01-01T00:00:00.000Z closed 1006" });
+    await gw.ensure();
+    await gw.frame(JSON.stringify({ op: 0, s: 1, t: "READY", d: { user: { id: ME }, session_id: "s1", resume_gateway_url: "wss://resume.test" } }));
+    assert.equal(store.has("error"), false);
+    const body = await (await gw.fetch(new Request("https://lumi.test/gateway"))).text();
+    assert.equal(body, `connected, logged in as ${ME}`);
+  });
 });
