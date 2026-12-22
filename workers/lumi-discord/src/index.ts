@@ -14,6 +14,7 @@
  */
 
 import { aboutReply, plan } from "./ai.ts";
+import { DIGEST_CRON, digestCommand, runDigests } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
@@ -24,6 +25,7 @@ export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 export { ago, buttons, card } from "./ui.ts";
 export { answerCard, confirmMessage, threadHistory } from "./discord.ts";
 export { LumiGateway } from "./gateway.ts";
+export { LumiDigest } from "./digest.ts";
 export type { Env } from "./env.ts";
 
 const HEALTH: Record<string, [string, string]> = {
@@ -213,6 +215,7 @@ export function helpReply(staff = false): Json {
     ["🔎 Look things up", [
       "`/status` health of every Elixpo service · `/changelog <project>` latest merges",
       "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links`",
+      "`/digest on` every morning, your PRs, reviews and assignments in your own thread",
     ]],
   ];
   if (staff) groups.push(["🛡️ Mentors and admins", ["Every change I make for you is logged in #mod-log."]]);
@@ -371,8 +374,12 @@ async function tooFast(env: Env, userId: string): Promise<boolean> {
 const SLOW_DOWN = notice("One moment", "You're going a little fast. Try again in a minute.", COLOR.warn);
 
 export default {
-  /** Every minute: make sure the Gateway connection (for @mentions and replies) is up. */
-  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+  /** Every minute: make sure the Gateway connection (for @mentions and replies) is up. Each morning: the PR digests. */
+  async scheduled(event: { cron?: string }, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (event?.cron === DIGEST_CRON) {
+      if (env.DIGEST && env.DISCORD_BOT_TOKEN) ctx.waitUntil(runDigests(env));
+      return;
+    }
     if (!env.GATEWAY || !env.DISCORD_BOT_TOKEN) return;
     const stub = env.GATEWAY.get(env.GATEWAY.idFromName("lumi"));
     ctx.waitUntil(stub.fetch("https://lumi.internal/ensure").then(() => undefined, () => undefined));
@@ -449,6 +456,11 @@ export default {
         return deferred(() => warmupsReply(env, option(data, "project")));
       case "changelog":
         return deferred(() => changelogReply(env, option(data, "project") || "crumb"));
+      case "digest": {
+        const sub = (data.options || []).find((o: Json) => o.type === 1)?.name || "on";
+        const channel = interaction.channel || { id: interaction.channel_id };
+        return deferred(async () => ({ content: await digestCommand(env, sub, who, channel, option(data, "github")) }), true);
+      }
       case "ask": {
         const question = String(option(data, "question") || "").trim();
         if (!question) return reply(notice("Ask me something", "Try `/ask how do I start contributing?`"));

@@ -90,9 +90,10 @@ export async function runLookup(env: Env, l: Lookup | Queue, now = Date.now()): 
   return search(env, searchQuery(l, now), head, l.state === "merged" ? "merged" : "created");
 }
 
-async function search(env: Env, q: string, head: string, date: "merged" | "created" | "updated"): Promise<string> {
+/** One GitHub issue search over public Elixpo; null when GitHub didn't answer. */
+export async function searchItems(env: Env, q: string, n = 10, sort = "updated"): Promise<{ items: Json[]; total: number } | null> {
   try {
-    const res = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=10`, {
+    const res = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=${sort}&order=desc&per_page=${n}`, {
       headers: {
         accept: "application/vnd.github+json",
         "user-agent": UA,
@@ -100,19 +101,28 @@ async function search(env: Env, q: string, head: string, date: "merged" | "creat
       },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) return `${head}: GitHub search failed (${res.status}).`;
+    if (!res.ok) return null;
     const data = (await res.json()) as Json;
     const items: Json[] = Array.isArray(data.items) ? data.items : [];
-    if (!items.length) return `${head}: none.`;
-    const lines = items.map((it) => {
-      const repo = String(it.repository_url || "").split("/").pop();
-      const when = String((date === "merged" ? it.pull_request?.merged_at : date === "created" ? it.created_at : it.updated_at) || it.closed_at || "").slice(0, 10);
-      const kind = it.pull_request ? "" : "issue ";
-      return `- ${kind}${repo}#${it.number} ${clip(String(it.title || ""), 90)} (${date} ${when}) ${it.html_url}`;
-    });
-    const more = Number(data.total_count) > items.length ? `\n(${data.total_count} in total; showing the latest ${items.length})` : "";
-    return `${head}:\n${lines.join("\n")}${more}`;
+    return { items, total: Number(data.total_count) || items.length };
   } catch {
-    return `${head}: GitHub didn't answer in time.`;
+    return null;
   }
+}
+
+/** "sketch.elixpo" from an item's repository_url. */
+export const repoOf = (it: Json) => String(it.repository_url || "").split("/").pop() || "";
+
+async function search(env: Env, q: string, head: string, date: "merged" | "created" | "updated"): Promise<string> {
+  const found = await searchItems(env, q);
+  if (!found) return `${head}: GitHub didn't answer.`;
+  const { items, total } = found;
+  if (!items.length) return `${head}: none.`;
+  const lines = items.map((it) => {
+    const when = String((date === "merged" ? it.pull_request?.merged_at : date === "created" ? it.created_at : it.updated_at) || it.closed_at || "").slice(0, 10);
+    const kind = it.pull_request ? "" : "issue ";
+    return `- ${kind}${repoOf(it)}#${it.number} ${clip(String(it.title || ""), 90)} (${date} ${when}) ${it.html_url}`;
+  });
+  const more = total > items.length ? `\n(${total} in total; showing the latest ${items.length})` : "";
+  return `${head}:\n${lines.join("\n")}${more}`;
 }
