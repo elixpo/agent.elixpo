@@ -254,13 +254,15 @@ export async function run(env: Env, a: Action, who: string, t: Tier): Promise<Re
   }
 }
 
-/** One line in #mod-log through the Lumi Audit webhook. Never fails the action; the URL is never logged. */
+export const MOD_LOG = "1582129263572820031"; // #mod-log
+
+/** One line in #mod-log, posted by Lumi herself. Never fails the action; the token is never logged. */
 export async function audit(env: Env, who: { id: string; name: string }, t: Tier, done: string, url: string): Promise<void> {
-  if (!env.AUDIT_WEBHOOK) return;
+  if (!env.DISCORD_BOT_TOKEN) return;
   try {
-    await fetch(env.AUDIT_WEBHOOK, {
+    await fetch(`https://discord.com/api/v10/channels/${MOD_LOG}/messages`, {
       method: "POST",
-      headers: { "content-type": "application/json", "user-agent": UA },
+      headers: { authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, "content-type": "application/json", "user-agent": UA },
       body: JSON.stringify({
         allowed_mentions: { parse: [] },
         embeds: [card({

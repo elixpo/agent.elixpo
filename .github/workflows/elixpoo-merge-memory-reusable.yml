@@ -16,7 +16,11 @@ on:
         required: true
       gist_id:
         required: false
+      discord_bot_token:
+        description: Lumi's bot token; she posts the changelog herself in #pr-updates.
+        required: false
       discord_webhook:
+        description: Legacy webhook for callers that have not switched to discord_bot_token.
         required: false
 
 jobs:
@@ -44,5 +48,6 @@ jobs:
           ELIXPOO_GIST_AGENTIC_TOKEN: ${{ secrets.gist_token }}
           ELIXPOO_FOLLOWUP_GIST_ID: ${{ inputs.gist_id || secrets.gist_id }}
           ELIXPO_POLLINATIONS_API_KEY: ${{ secrets.pollinations_key }}
+          DISCORD_BOT_TOKEN: ${{ secrets.discord_bot_token }}
           LUMI_CHANGELOG_WEBHOOK: ${{ secrets.discord_webhook }}
         run: python -m agents.elixpoo_v2 merge-memory

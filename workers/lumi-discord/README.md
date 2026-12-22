@@ -61,12 +61,13 @@ Issues that members open end with "Opened from the Elixpo Discord by *name* thro
 
 ## The feeds
 
-The feeds don't go through this Worker. They post through channel webhooks:
+The feeds don't go through this Worker, but they all post as Lumi, with the same bot token:
 - `#status` and `#infra-alerts` come from `scripts/lumi_status_watch.py` in elixpo/status.elixpo.
 - `#pr-updates` comes from the merge-memory job in this repo (every merged PR).
-- `#announcements` gets the curated news posts (`agents/news`) through the **Lumi News** webhook.
+- `#announcements` gets the curated news posts (`agents/news/publish.py`).
+- `#mod-log` gets a line from this Worker for every GitHub action Lumi takes.
 
-The server itself is built by [`discord/setup_discord.py`](../../discord/README.md): roles (including Lumi's), channels, permissions, pinned posts, onboarding and webhooks.
+The server itself is built by [`discord/setup_discord.py`](../../discord/README.md): roles (including Lumi's), channels, permissions, pinned posts, and onboarding.
 
 ## Set up
 
@@ -78,9 +79,8 @@ The server itself is built by [`discord/setup_discord.py`](../../discord/README.
    | `DISCORD_PUBLIC_KEY` | Required. Discord Developer Portal → General Information → Public Key. |
    | `POLLINATIONS_KEY` | `/ask` and Ask Lumi |
    | `GITHUB_WRITE_TOKEN` | The GitHub actions `/ask` plans. A fine-grained token for the elixpo organisation with Issues and Pull requests set to read and write. Nothing else. |
-   | `AUDIT_WEBHOOK` | The Lumi Audit webhook URL from `~/.config/elixpo-discord/webhooks.json` (the `mod-log` entry) |
    | `GITHUB_TOKEN` | A token with no scopes, for a higher GitHub read limit |
-   | `DISCORD_BOT_TOKEN` | Lets `/ask` open a thread for each answer. Pipe it in without printing: `cat ~/.config/elixpo-discord/bot-token \| npx wrangler secret put DISCORD_BOT_TOKEN` |
+   | `DISCORD_BOT_TOKEN` | Lets `/ask` open a thread for each answer, and writes the #mod-log audit line. Pipe it in without printing: `cat ~/.config/elixpo-discord/bot-token \| npx wrangler secret put DISCORD_BOT_TOKEN` |
 
 3. **Interactions endpoint:** in the Developer Portal, set **Interactions Endpoint URL** to the Worker URL (`https://lumi-discord.<account>.workers.dev`).
 4. **Register the commands:**

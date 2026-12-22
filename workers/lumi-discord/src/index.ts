@@ -10,7 +10,7 @@
  *   on their Discord role: anyone can open an issue; mentors and admins can also edit issues and pull
  *   requests. Nothing changes until they press Confirm, and every action goes to #mod-log.
  * - "Ask Lumi" on a message explains it, privately.
- * Feeds (#status, #pr-updates, #announcements) are posted separately through channel webhooks.
+ * Feeds (#status, #pr-updates, #announcements) are posted separately, also as Lumi with her bot token.
  */
 
 import { aboutReply, plan } from "./ai.ts";

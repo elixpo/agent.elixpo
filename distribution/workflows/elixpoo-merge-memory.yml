@@ -19,4 +19,4 @@ jobs:
       agentic_token: ${{ secrets.ELIXPOO_GITHUB_AGENTIC_TOKEN }}
       gist_token: ${{ secrets.ELIXPOO_GIST_AGENTIC_TOKEN }}
       pollinations_key: ${{ secrets.ELIXPO_POLLINATIONS_API_KEY }}
-      discord_webhook: ${{ secrets.LUMI_CHANGELOG_WEBHOOK }}
+      discord_bot_token: ${{ secrets.DISCORD_BOT_TOKEN }}

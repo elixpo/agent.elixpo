@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { ASK_SYSTEM, agentSystem, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
-import { actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
+import { MOD_LOG, actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
 import { hideLinkPreviews, linkChannels, noDashes, shortLines } from "../src/ui.ts";
 
@@ -21,10 +21,11 @@ const ENV = {
   GSOC_SITE: "https://gsoc.test",
   POLLINATIONS_KEY: "pk",
   GITHUB_WRITE_TOKEN: "gw",
-  AUDIT_WEBHOOK: "https://discord.test/audit",
   STAFF_ROLE_IDS: `111,${MENTOR_ROLE}`,
 };
 
+const AUDITED = { ...ENV, DISCORD_BOT_TOKEN: "bot" }; // Lumi needs her token to write the audit line
+const AUDIT_URL = `https://discord.com/api/v10/channels/${MOD_LOG}/messages`;
 const member = (roles: string[] = [], permissions = "0") => ({ roles, permissions, user: { id: "42", username: "ada" } });
 const MEMBER = member(["999"]);
 const MENTOR = member([MENTOR_ROLE]);
@@ -291,7 +292,7 @@ describe("Confirm", () => {
 
   test("opens the member's issue, neutralises mentions, announces and logs it", async () => {
     const calls = mockNetwork();
-    const reply = await send(press("ask-ok", MEMBER, plan({ tool: "open_issue", repo: "crumb.elixpo", title: "Crash", body: "cc @octocat" })));
+    const reply = await send(press("ask-ok", MEMBER, plan({ tool: "open_issue", repo: "crumb.elixpo", title: "Crash", body: "cc @octocat" })), AUDITED);
     assert.equal(reply.type, 7);
     assert.deepEqual(reply.data.components, []);
     const [created] = github(calls);
@@ -300,7 +301,7 @@ describe("Confirm", () => {
     assert.match(created.body.body, /by \*\*ada\*\* through Lumi/);
     assert.match(patched(calls).embeds[0].title, /Done/);
     assert.match(followUps(calls)[0].content, /Opened crumb\.elixpo#7/);
-    assert.ok(calls.some((c) => c.url === ENV.AUDIT_WEBHOOK));
+    assert.ok(calls.some((c) => c.url === AUDIT_URL));
   });
 
   test("re-checks the role: a member can't run a staff action even from a confirmation", async () => {
@@ -316,11 +317,11 @@ describe("Confirm", () => {
       { tool: "set_title", repo: "crumb.elixpo", number: 12, title: "Sandbox: deny network by default" },
       { tool: "add_labels", repo: "crumb.elixpo", number: 12, labels: ["security"] },
       { tool: "edit_description", repo: "crumb.elixpo", number: 12, body: "Tracked in #94." },
-    )));
+    )), AUDITED);
     const gh = github(calls).map((c) => `${c.method} ${c.url.replace("https://api.github.com/repos/elixpo/crumb.elixpo", "")}`);
     assert.deepEqual(gh, ["PATCH /issues/12", "POST /issues/12/labels", "GET /issues/12", "PATCH /issues/12"]);
     assert.equal(github(calls)[3].body.body, "Old text\n\nTracked in #94.");
-    assert.equal(calls.filter((c) => c.url === ENV.AUDIT_WEBHOOK).length, 3);
+    assert.equal(calls.filter((c) => c.url === AUDIT_URL).length, 3);
   });
 
   test("Cancel changes nothing", async () => {

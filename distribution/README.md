@@ -21,6 +21,12 @@ Required organization/repository secrets:
   read. Set `ELIXPO_GITHUB_PROJECT_OWNER` and `ELIXPO_GITHUB_PROJECT_NUMBER`
   as repository or organization variables.
 
+Optional secret:
+
+- `DISCORD_BOT_TOKEN`: Lumi's bot token. Merge memory uses it to post each
+  merged pull request in `#pr-updates` as Lumi. Share it only with the
+  participating repositories. Without it, nothing is posted.
+
 Required organization/repository variable:
 
 - `ELIXPOO_FOLLOWUP_GIST_ID`: approved organization-context Gist identifier.
