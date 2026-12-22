@@ -56,6 +56,10 @@ FALLBACK_IMAGE_MODEL = "microsoft/mai-image-2.7"
 OUT = settings.root / "news-trials"
 # Reference images are fetched from main by URL.
 RAW = "https://raw.githubusercontent.com/elixpo/agent.elixpo/main/"
+# Developer words a caption must explain away; the lint asks the model to rewrite them in plain words.
+JARGON = ["tui", "mcp", "cli", "api", "sdk", "sandbox", "transcript", "token ledger", "telemetry", "router",
+          "circuit breaker", "validator", "fingerprint", "deduplicated", "endpoint", "schema", "webhook",
+          "retry storm", "retry loop", "device flow", "ota", "rtk", "squad", "tool output", "repository"]
 BANNED = ["revolutionary", "game-changing", "game changing", "excited to announce", "unlock",
           "leverage", "seamless", "accepted into gsoc", "selected for gsoc"]
 # Response headers worth keeping: Pollinations reports usage and cost in some of these.
@@ -265,7 +269,8 @@ KIND_GUIDE = {
                "Set project to null unless one project clearly dominates.",
     "release": "A new release of an Elixpo project: a proud, happy announcement. Title: the project and "
                "version with a warm hook (e.g. \"Crumb 1.9 is here\"). Subtitle: the one or two changes users "
-               "will notice most, from the release notes. Notes: e.g. \"v1.9.0 is out\", \"thanks @handle\". "
+               "will notice most, in words anyone understands (never keys, flags or jargon such as \"Ctrl+O\" or "
+               "\"tool output\"). Notes: e.g. \"v1.9.0 is out\", \"thanks @handle\". "
                "Set project to the released project.",
     "issues": "A warm call to contribute: the listed good first issues are open for newcomers. Title: an "
               "inviting hook (e.g. \"Your first PR starts here\"). Subtitle: what kind of tasks are waiting. "
@@ -708,7 +713,9 @@ img{{width:100%;border-radius:8px}}.err{{color:#DC3C32}}details{{margin:12px 0}}
 
 
 CAPTION_GUIDE = {
-    "pr": "Only state what the PR supports. Tell it as a small story and thank the contributor by name.",
+    "pr": "Only state what the PR supports. Say what the project is in one plain sentence for someone new to it, "
+          "then tell the change as a small story: what it does for people, never how it works inside. Thank the "
+          "contributor by name.",
     "roundup": "A roundup of the week: open with a hello, then the week in a few friendly lines (the totals "
                "given, then the two or three highlights people will care about), thanking the people behind them "
                "by name. Only the totals given.",
@@ -771,9 +778,14 @@ def no_dashes(text: str) -> str:
     return re.sub(r"\s*[–—]\s*", ", ", text)
 
 
+HELLO = re.compile(r"\A((?:Hey|Hi|Hello)\b[^\n]*?[.!?](?:\s*[^\w\s]+)?)[ \t]+(?=(?:This|Today|Last|Over)\b)")
+
+
 def tidy_caption(text: str) -> str:
     """Fixes small models keep making: dashes, "on GitHub" after every name, hashtags glued to the last line."""
     text = no_dashes(text.strip())
+    # A hello glued to the story ("Hey all, Merry Christmas! 🎄 This week we ...") gets its own paragraph.
+    text = HELLO.sub(r"\1\n\n", text)
     first = text.find(" on GitHub")
     if first != -1:
         head, tail = text[: first + len(" on GitHub")], text[first + len(" on GitHub"):]
@@ -804,6 +816,9 @@ def lint_caption(text: str, style: dict) -> list[str]:
             problems.append(f"missing {tag}")
     if "!!" in text:
         problems.append("exclamation-mark chain")
+    jargon = sorted({w for w in JARGON if re.search(rf"\b{re.escape(w)}(?:s|es)?\b", lowered)})
+    if jargon:
+        problems.append(f"jargon ({', '.join(jargon)}): say what it does for a person in everyday words")
     if LINK.search(EMAIL.sub("", text)):
         problems.append("has a link or web address; Instagram links aren't clickable, say where to find it in words")
     if HANDLE.search(text):

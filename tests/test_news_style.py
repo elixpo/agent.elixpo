@@ -63,7 +63,7 @@ def test_unknown_theme():
 
 def test_caption_lint():
     style = art.load_style()
-    assert lint_caption(" ".join(style["caption"]["example"].split()) + " #Elixpo", style) == []
+    assert lint_caption(style["caption"]["example"], style) == []
     problems = lint_caption("We are excited to announce a seamless thing!! #a #b #c #d", style)
     assert any("excited" in p for p in problems)
     assert any("hashtags" in p for p in problems)
@@ -228,3 +228,17 @@ def test_tidy_caption():
     raw = "Hey all.\n\nThanks to ann on GitHub and bob on GitHub \u2014 lovely.\n\nCrumb is here. #Elixpo #OpenSource"
     assert tidy_caption(raw) == ("Hey all.\n\nThanks to ann on GitHub and bob, lovely.\n\n"
                                  "Crumb is here.\n\n#Elixpo #OpenSource")
+
+
+def test_tidy_caption_gives_the_hello_its_own_paragraph():
+    assert tidy_caption("Hey all, Merry Christmas in advance. 🎄 This week we shipped Crumb.") == (
+        "Hey all, Merry Christmas in advance. 🎄\n\nThis week we shipped Crumb.")
+    assert tidy_caption("This week we shipped Crumb. Hey, try it.") == "This week we shipped Crumb. Hey, try it."
+
+
+def test_caption_jargon_is_flagged():
+    style = art.load_style()
+    problems = lint_caption("It reads the RTK token ledger and adds a circuit breaker. #Elixpo", style)
+    assert any("jargon" in p and "circuit breaker" in p and "token ledger" in p for p in problems)
+    assert any("retry storm" in p for p in lint_caption("It spots retry storms. #Elixpo", style))
+    assert lint_caption("It now stops itself before it wastes anything. #Elixpo", style) == []

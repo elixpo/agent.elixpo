@@ -328,12 +328,13 @@ caption:
     well on both: a few short paragraphs, blank lines between them, nothing a reader has to
     decode. Never a changelog, never salesy, never hype.
   shape:
-    - "open by saying hello to everyone, tied to the season or occasion when there is one (\"Hey all, Merry Christmas in advance!\")"
+    - "open with a hello to everyone on its own line, tied to the season or occasion when there is one (\"Hey all, Merry Christmas in advance!\"), then a blank line"
     - "tell what happened as a small story (\"This week ...\"): first what the project is, in one plain sentence for someone who has never heard of it, then what changed and why it makes life nicer for the people who use it"
-    - "explain in everyday words: no jargon (TUI, MCP, CLI, API, sandbox, device flow, OTA), no commands, flags or file names; if a technical idea matters, say what it does for a person"
+    - "explain in everyday words: no jargon (TUI, MCP, CLI, API, sandbox, device flow, OTA, transcript, turn, approvals, tool output, token, router), no commands, flags, shortcuts or file names; say what a person sees or gets (\"long answers wrap and page\", \"one key stops the AI mid-answer\", \"your passwords stay out of the AI's reach\")"
+    - "stay accurate while simplifying: each sentence must still be true to the source; never blur a change into something vaguer or different"
     - "pick the one or two changes people will care about most; never list every feature"
-    - "thank the people who did it by name, warmly, as part of the story; only when the source says it was someone's first contribution, give that a special mention"
-    - "close by saying where to find it in words, naming this post's own project (\"<project> is on our GitHub, elixpo\"), never a web address: Instagram links are not clickable"
+    - "thank the people who did it in one warm sentence: every human contributor the source names, as a proper list (\"A big thank you to ann, bob and cat on GitHub for building it\"), \"on GitHub\" once at the end; when the source lists someone as a new or first-time contributor, add a warm welcome to them by name"
+    - "close by saying where to find it in words, naming this post's own project with its capital letter, as its own paragraph (\"<Project> is on our GitHub, elixpo\"), never a web address: Instagram links are not clickable"
     - "short paragraphs with a blank line between them"
   length: {instagram_max_chars: 900, linkedin_max_chars: 1200}
   hashtags: {max: 3, always: ["#Elixpo"], optional: ["#OpenSource", "#BuiltInTheOpen"]}
@@ -347,12 +348,16 @@ caption:
     - "reading like release notes: brackets full of features, version-speak, slashes and jargon"
     - "anything about GSoC acceptance before it is public"
   example: |-
-    Hey all, hope the cold is treating you kindly. ☕
+    Hey all, Merry Christmas in advance! 🎄
 
-    This week Elixpoo, the helper bot that keeps our GitHub tidy, got a little check-up of its own. It now notices when it starts going round in circles and stops itself, before it wastes anything.
+    This week we shipped a new version of Crumb, our open-source terminal with a built-in AI helper that always asks before it acts.
 
-    A big thank you to koustavx08 on GitHub, who built it.
+    Long answers are now much easier to read: they wrap neatly, you can page through them, and one key stops the AI mid-answer.
 
-    Elixpoo lives on our GitHub, elixpo.
+    Crumb also keeps your passwords and tokens out of the AI's reach, so your secrets stay yours.
 
-    #Elixpo #OpenSource
+    A big thank you to Circuit-Overtime, ArnabOPP and sumitkhond111-del on GitHub for building it, and a warm welcome to sumitkhond111-del for their very first contribution.
+
+    Crumb v1.9.0 is on our GitHub, elixpo.
+
+    #Elixpo #OpenSource #BuiltInTheOpen
