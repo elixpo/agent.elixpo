@@ -6,17 +6,19 @@
 import type { Env, Json } from "./env.ts";
 import { PROJECTS } from "./data.ts";
 import { REPOS } from "./repos.ts";
+import { KNOWLEDGE, type Knowledge, checkKnowledge, runKnowledge } from "./knowledge.ts";
 import { member } from "./team.ts";
 import { UA, clip } from "./ui.ts";
 
 export const LOOKUPS: Record<string, string> = {
   find_prs:
     'find_prs {"author","repo","state","days"}: look up Elixpo pull requests (read only; it runs at once and you get the results before you answer). author: a GitHub username or a team first name; repo: optional; state: "merged" (default) or "open"; days: 1 to 90 (default 14).',
+  ...KNOWLEDGE,
   my_queue:
     'my_queue {"user"}: everything open on someone\'s plate across Elixpo: pull requests they opened, pull requests waiting for their review, and pull requests and issues assigned to them (read only; runs at once). user: a GitHub username, a team name, or "me" for the person asking.',
 };
 
-export const MAX_LOOKUPS = 3;
+export const MAX_LOOKUPS = 4; // per round
 const KNOWN = new Set(REPOS.map(([name]) => name));
 
 export interface Lookup {
@@ -39,7 +41,8 @@ export function isLookup(raw: Json): boolean {
 }
 
 /** Validates a planned lookup; returns a reason string when it can't run. `me` is the asker's GitHub username, if known. */
-export function checkLookup(raw: Json, me = ""): Lookup | Queue | string {
+export function checkLookup(raw: Json, me = ""): Lookup | Queue | Knowledge | string {
+  if (String(raw?.tool || "") in KNOWLEDGE) return checkKnowledge(raw);
   if (raw?.tool === "my_queue") {
     const asked = String(raw?.user || "me").replace(/^@/, "").trim();
     const user = /^(me|myself|mine|i)$/i.test(asked) ? me : member(asked)?.github || asked;
@@ -81,7 +84,8 @@ export function queueQueries(user: string): [string, string][] {
 }
 
 /** Runs one lookup and returns plain lines for the model (never throws). */
-export async function runLookup(env: Env, l: Lookup | Queue, now = Date.now()): Promise<string> {
+export async function runLookup(env: Env, l: Lookup | Queue | Knowledge, now = Date.now()): Promise<string> {
+  if (l.tool === "read" || l.tool === "ls" || l.tool === "search_code" || l.tool === "web") return runKnowledge(env, l);
   if (l.tool === "my_queue") {
     const parts = await Promise.all(queueQueries(l.user).map(([head, q]) => search(env, q, head, "updated")));
     return parts.join("\n\n");
