@@ -332,8 +332,8 @@ caption:
     - "tell what happened as a small story (\"This week ...\"): first what the project is, in one plain sentence for someone who has never heard of it, then what changed and why it makes life nicer for the people who use it"
     - "explain in everyday words: no jargon (TUI, MCP, CLI, API, sandbox, device flow, OTA), no commands, flags or file names; if a technical idea matters, say what it does for a person"
     - "pick the one or two changes people will care about most; never list every feature"
-    - "thank the people who did it by name, warmly, as part of the story; a first contribution gets a special mention"
-    - "close by saying where to find it in words (\"Crumb is on our GitHub, elixpo\"), never a web address: Instagram links are not clickable"
+    - "thank the people who did it by name, warmly, as part of the story; only when the source says it was someone's first contribution, give that a special mention"
+    - "close by saying where to find it in words, naming this post's own project (\"<project> is on our GitHub, elixpo\"), never a web address: Instagram links are not clickable"
     - "short paragraphs with a blank line between them"
   length: {instagram_max_chars: 900, linkedin_max_chars: 1200}
   hashtags: {max: 3, always: ["#Elixpo"], optional: ["#OpenSource", "#BuiltInTheOpen"]}
@@ -342,6 +342,8 @@ caption:
     - "words like revolutionary, game-changing, excited to announce, unlock, leverage, seamless"
     - "claims the PR or release does not support"
     - "links and web addresses of any kind (the Discord post adds the links itself)"
+    - "lines about what is missing (\"none\", \"n/a\", \"no first-time contributors\"): leave them out"
+    - "calling the project \"Elixpo\": Elixpo is the organisation, name the project itself"
     - "reading like release notes: brackets full of features, version-speak, slashes and jargon"
     - "anything about GSoC acceptance before it is public"
   example: |-
