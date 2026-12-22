@@ -14,20 +14,25 @@ Lumi runs as a Cloudflare Worker. Discord sends every slash command, button pres
 - `web`: a page on elixpo.com or its subdomains, as text.
 - `find_prs`, `my_queue`: pull requests.
 
-What she reads is fenced as data, never instructions. Changes on GitHub still wait for Confirm.
+What she reads is fenced as data, never instructions.
 
 - **Answers** go in a **thread** so the channel stays readable. A public `/ask` in a text channel opens a thread named after the question, adds the asker and answers there; the channel shows only the new thread.
   - **Inside a thread,** `/ask` reads the last 15 messages first, so follow-up questions work like a conversation.
   - **Right-click a message in a thread → Apps → Ask Lumi** answers publicly in the thread, with the same context. Outside threads, Ask Lumi stays private.
-- **@Lumi and replies:** mention her in any channel, or reply to one of her messages, and she answers like `/ask` does. In a text channel she opens a thread on the message; in a thread she reads the conversation and replies to the message. Confirm and Cancel are public there, but only the asker can press them.
+- **@Lumi and replies:** mention her in any channel, or reply to one of her messages, and she answers like `/ask` does. In a text channel she opens a thread on the message; in a thread she reads the conversation and replies to the message.
   - This uses a live Gateway connection: one Durable Object (`src/gateway.ts`) holds the WebSocket, and a cron trigger checks it every minute and resumes the session if it dropped.
   - Messages that don't mention or reply to Lumi are dropped at once, so they cost nothing.
   - Needs **Message Content Intent** turned on (Developer Portal → Bot → Privileged Gateway Intents) and the `DISCORD_BOT_TOKEN` secret.
   - With `private: True`, or without the `DISCORD_BOT_TOKEN` secret, Lumi answers in place.
 - **Answers are plain markdown text, not cards.** Links are wrapped in `< >` so Discord shows no previews, and `#channel` names become clickable.
 - **Persona:** Lumi is a mischievous little panda: one kind quip at most, and the joke never changes a fact, a link or an action.
-- **Planned changes** go to the asker as a private confirmation. It shows each change in full: the issue text, the new title, the comment. Nothing happens until they press **Confirm**.
-- **On Confirm,** Lumi checks the asker's role again, runs each change in order, posts a one-line result in the channel and logs each change in `#mod-log`.
+- **GitHub changes run straight away**, with no confirmation step. Lumi checks each one against the asker's role, runs them in order, lists what happened under her reply and logs each change in `#mod-log`:
+  - ✅ done, with a link;
+  - ❓ something she needs to ask, such as a GitHub username;
+  - ⛔ not allowed for the asker's role;
+  - ⚠️ failed.
+- **Assigning:** the core team (`src/team.ts`) can be named by name, Discord username or mention. Anyone else needs their GitHub username, and Lumi asks for it in the thread when she doesn't have it. She checks that the user exists, then checks who GitHub actually assigned, because GitHub answers 201 even when it skips someone.
+- **Labels** must already exist in the repository; names match without case. Otherwise GitHub would quietly create a new label from a typo.
 
 | Asker | What `/ask` can do on GitHub |
 |---|---|
@@ -52,7 +57,7 @@ What she reads is fenced as data, never instructions. Changes on GitHub still wa
 Three layers enforce this:
 1. The model is only offered the tools the asker may use.
 2. Every planned action is checked against the asker's role (`check` in `src/github.ts`).
-3. The check runs again when Confirm is pressed.
+3. Assignments and labels are checked against GitHub itself before Lumi reports them done.
 
 What a message claims doesn't count. Lumi never writes code and never opens pull requests.
 
@@ -109,7 +114,7 @@ To add a command:
 |---|---|
 | `src/index.ts` | Signature check, routing, and the read-only replies |
 | `src/ai.ts` | The `/ask` planner (answer and actions in one call) and Ask Lumi |
-| `src/github.ts` | Roles, the tools and their checks, the confirmation cards, running actions, the audit log |
+| `src/github.ts` | Roles, the tools and their checks, running actions (`applyActions`), the audit log |
 | `src/ui.ts` | Cards, buttons and notices |
 | `src/data.ts` | Projects and ideas |
 | `src/chat.ts` | @mentions and replies: who the message is for, thread or reply, answer and buttons |
@@ -125,6 +130,6 @@ The tests mock `fetch` and sign requests with a throwaway key, so they need no D
 - cards and buttons;
 - `/status`;
 - `/ask` answers, planned actions and refusals;
-- Confirm, Cancel and the role re-check on Confirm;
+- changes running straight away, role refusals, assigning and labels;
 - several changes in one request;
 - the audit log.
