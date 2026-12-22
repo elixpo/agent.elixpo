@@ -137,6 +137,33 @@ describe("onMessage", () => {
     assert.equal(calls.length, 0);
   });
 
+  test("hides raw upstream errors behind the bamboo message and logs them", async () => {
+    const calls: Call[] = [];
+    const logged: unknown[][] = [];
+    mock.method(console, "error", (...args: unknown[]) => { logged.push(args); });
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const call = { url: String(url), method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      if (call.url.includes("pollinations")) return new Response("bad gateway", { status: 502 });
+      if (call.method === "GET" && /\/channels\/\w+$/.test(call.url)) return Response.json({ id: "c1", type: 11 });
+      if (call.url.endsWith("/typing")) return new Response(null, { status: 204 });
+      return Response.json({ id: "x" });
+    });
+    await onMessage(ENV as never, message(), ME);
+    const [answer] = posts(calls);
+    assert.equal(answer.body.content, "-# I tripped over some bamboo. Try again in a minute.");
+    assert.doesNotMatch(answer.body.content, /502|text model/);
+    assert.equal(logged.length, 1);
+  });
+
+  test("shows the reason for a UserError in the bamboo message", async () => {
+    const calls = mockNetwork(11);
+    mock.method(console, "error", () => {});
+    await onMessage({ ...ENV, POLLINATIONS_KEY: undefined } as never, message(), ME);
+    const [answer] = posts(calls);
+    assert.equal(answer.body.content, "-# I tripped over some bamboo (the text model isn't set up yet). Try again in a minute.");
+  });
+
   test("thread title and model prompt use resolved @names instead of raw user ids", async () => {
     const calls = mockNetwork(0);
     await onMessage(ENV as never, message({
@@ -167,7 +194,7 @@ describe("threadHistory", () => {
       },
     ]));
     const history = await threadHistory(ENV as never, "c1", ME);
-    assert.equal(history, "ada: ask @Souvik and @bob about <@99999>");
+    assert.equal(history, "[m1] ada: ask @Souvik and @bob about <@99999>");
   });
 });
 
@@ -239,5 +266,20 @@ describe("LumiGateway", () => {
     assert.ok(gw.ws);
     assert.notEqual(gw.ws, null);
     assert.ok(first);
+  });
+
+  test("a drop followed by a reconnect shows connected and the last error", async () => {
+    const { gw } = fakeGateway({ me: ME, error: "2026-01-01T00:00:00.000Z closed 1006" });
+    const body = await (await gw.fetch(new Request("https://lumi.test/gateway"))).text();
+    assert.equal(body, `connected, logged in as ${ME}; last error: 2026-01-01T00:00:00.000Z closed 1006`);
+  });
+
+  test("after a clean READY, no stale error is shown", async () => {
+    const { gw, store } = fakeGateway({ error: "2026-01-01T00:00:00.000Z closed 1006" });
+    await gw.ensure();
+    await gw.frame(JSON.stringify({ op: 0, s: 1, t: "READY", d: { user: { id: ME }, session_id: "s1", resume_gateway_url: "wss://resume.test" } }));
+    assert.equal(store.has("error"), false);
+    const body = await (await gw.fetch(new Request("https://lumi.test/gateway"))).text();
+    assert.equal(body, `connected, logged in as ${ME}`);
   });
 });
