@@ -1,0 +1,2 @@
+Merry Christmas, with cleaner terminals. ☕  
+Crumb v1.9.0 improves the TUI transcript (wrapping, paging, incremental streaming), adds safer sandboxing (hide credential stores/token variables), and brings an /mcp panel with server status plus device-flow sign-in. Thanks to Circuit-Overtime, ArnabOPP and sumitkhond111-del (on GitHub) for these updates. https://github.com/elixpo/crumb.elixpo/releases/tag/v1.9.0 #Elixpo #OpenSource #BuiltInTheOpen
