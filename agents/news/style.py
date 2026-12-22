@@ -88,6 +88,33 @@ def occasion_on(day: date, calendar: dict[str, Any] | None = None) -> Theme | No
     return None
 
 
+# How a caption names each themed site: Instagram can't link, so names people recognise, not hosts.
+SITE_NAMES = {"elixpo.com": "the Elixpo home page", "lixrl.com": "LixRL, our link shortener",
+              "sketch.elixpo.com": "LixSketch", "blogs.elixpo.com": "LixBlogs",
+              "accounts.elixpo.com": "Elixpo sign-in", "mail.elixpo.com": "Elixpo Mails",
+              "me.elixpo.com": "our member pages"}
+
+
+def web_dressing(theme: Theme, day: date, calendar: dict[str, Any] | None = None) -> str:
+    """What Elixpo's sites look like for this festival right now, from the shared festive calendar
+    (the same file theme.js is built from), or "" when no site is dressed up for it."""
+    calendar = calendar or load_calendar()
+    services = calendar.get("services") or []
+    override = calendar.get("override")
+    festival = next((f for f in calendar.get("festivals") or [] if f["id"] == theme.id), None)
+    if not festival or festival.get("web") is False or not services or override == "none" \
+            or (override and override != theme.id):
+        return ""
+    windows = [w for w in _windows(festival, day.year, calendar.get("defaults") or {}) if w[0] <= day <= w[1]]
+    if not windows and override != theme.id:
+        return ""
+    start, end = (windows[0][0], windows[0][1]) if windows else (day, day)
+    names = [SITE_NAMES.get(host, host) for host in services]
+    return (f"Elixpo's websites ({', '.join(names)}) are dressed up for {theme.name} from "
+            f"{start:%-d %b} to {end:%-d %b}: a garland along the top, a soft glow, a few gently falling "
+            "particles, a greeting badge and Lumi. It switches off by itself afterwards.")
+
+
 def season_for(day: date, calendar: dict[str, Any] | None = None) -> str:
     calendar = calendar or load_calendar()
     return next(season["id"] for season in calendar["seasons"] if day.month in season["months"])

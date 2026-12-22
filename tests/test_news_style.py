@@ -242,3 +242,18 @@ def test_caption_jargon_is_flagged():
     assert any("jargon" in p and "circuit breaker" in p and "token ledger" in p for p in problems)
     assert any("retry storm" in p for p in lint_caption("It spots retry storms. #Elixpo", style))
     assert lint_caption("It now stops itself before it wastes anything. #Elixpo", style) == []
+
+
+def test_web_dressing_comes_from_the_festive_calendar():
+    from datetime import date
+
+    calendar = {"services": ["elixpo.com", "sketch.elixpo.com"], "override": None,
+                "defaults": {"before": 7, "after": 3},
+                "festivals": [{"id": "christmas", "name": "Christmas", "every_year": "12-25"},
+                              {"id": "gsoc", "name": "GSoC", "every_year": "01-18", "web": False}]}
+    christmas = art.Theme("christmas", "Christmas", "festival")
+    text = art.web_dressing(christmas, date(2026, 12, 22), calendar)
+    assert "the Elixpo home page, LixSketch" in text and "18 Dec to 28 Dec" in text
+    assert art.web_dressing(christmas, date(2026, 12, 30), calendar) == ""  # window over
+    assert art.web_dressing(art.Theme("gsoc", "GSoC", "festival"), date(2027, 1, 18), calendar) == ""  # web: false
+    assert art.web_dressing(christmas, date(2026, 12, 22), {**calendar, "override": "none"}) == ""

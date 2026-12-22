@@ -191,8 +191,12 @@ def _prs(args) -> tuple[list[dict], dict | None]:
         sys.exit(str(error))
 
 
-def _greeting_text(theme: art.Theme) -> str:
+def _greeting_text(theme: art.Theme, day: date | None = None) -> str:
     lines = [f"Greeting post for {theme.name} ({theme.kind}). Suggested greeting: {theme.greeting or theme.name}."]
+    dressing = art.web_dressing(theme, day or date.today()) if theme.kind == "festival" else ""
+    if dressing:
+        lines.append(f"{dressing} Mention this as part of the celebration and invite people to visit and see it; "
+                     "name two or three of the sites as written there, never as web addresses.")
     if theme.kind == "birthday" and theme.person:
         lines.append(f"It is {theme.person}'s birthday, a member of the Elixpo team. Their page: {theme.url}. "
                      "Celebrate them warmly; never describe or draw them.")
@@ -233,7 +237,8 @@ def _news(args, theme: art.Theme) -> dict:
         if theme.kind == "season":
             sys.exit(f"--greeting needs a festival, birthday or Elixpo event; {theme.id} is a season "
                      "(use --theme <id> or --date)")
-        return {"kind": "greeting", "text": _greeting_text(theme), "prs": []}
+        day = date.fromisoformat(args.date) if getattr(args, "date", None) else date.today()
+        return {"kind": "greeting", "text": _greeting_text(theme, day), "prs": []}
     items = []
     for url in getattr(args, "source", None) or []:
         try:
@@ -728,8 +733,9 @@ CAPTION_GUIDE = {
     "spotlight": "Introduce the project from its README as a story: what it is, who it's for and why it's nice, "
                  "and how to try it or help. Only facts from the text.",
     "season": "Two or three warm sentences from the Elixpo team for the season. No news.",
-    "greeting": "A greeting from the Elixpo team for the occasion: two or three warm sentences, no product news "
-                "(for a birthday, name the person).",
+    "greeting": "A greeting from the Elixpo team for the occasion: a few warm sentences, no product news "
+                "(for a birthday, name the person). If the post text says our websites are dressed up for it, "
+                "say so as part of the celebration and invite people to come and see.",
     "ecosystem": "News from a project Elixpo builds on: say what happened and why it's nice, credit the source "
                  "by name. Only what the source says; Elixpo appears only as people who use it.",
     "note": "A short informal note from the team.",
