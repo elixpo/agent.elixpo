@@ -14,6 +14,8 @@
  */
 
 import { aboutReply, plan } from "./ai.ts";
+import { readThread } from "./sources.ts";
+import { onGitHub } from "./welcome.ts";
 import { DIGEST_CRON, digestAction, runDigests } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
@@ -256,10 +258,10 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
   let thread = "";
   try {
     const inThread = THREAD_TYPES.includes(channel.type);
-    const history = inThread ? await threadHistory(env, String(channel.id || interaction.channel_id || ""), appId) : "";
-    const p = await plan(env, question, t, history, who.id);
+    const convo = inThread ? await readThread(env, String(channel.id || interaction.channel_id || ""), appId) : { history: "", sources: {} };
+    const p = await plan(env, question, t, convo.history, who.id);
     // GitHub changes run straight away (no confirmation); the results go under her reply.
-    const done = p.actions.length ? await applyActions(env, p.actions, t, who) : [];
+    const done = p.actions.length ? await applyActions(env, p.actions, t, who, { ...convo.sources, this: question }) : [];
     const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel.id ? channel : { id: interaction.channel_id }, p.digest.github) : "";
     const answer = answerCard([p.reply, outcome, ...done].filter(Boolean).join("\n"), []);
     const threadType = THREAD_FOR[channel.type];
@@ -389,6 +391,8 @@ export default {
       return new Response("Lumi is running.", { status: 200 });
     }
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+    // GitHub's organisation webhook: welcome each pull request the moment it opens.
+    if (new URL(request.url).pathname === "/github") return onGitHub(request, env);
     const body = await request.text();
     if (!(await verify(request, body, env.DISCORD_PUBLIC_KEY))) return new Response("Bad signature", { status: 401 });
 
