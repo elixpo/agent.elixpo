@@ -42,6 +42,21 @@ export const THREAD_TYPES = [10, 11, 12];
 // Text channels (0) get public threads (11); announcement channels (5) get announcement threads (10).
 export const THREAD_FOR: Record<number, number> = { 0: 11, 5: 10 };
 
+/** Replace Discord `<@id>` / `<@!id>` user mentions with `@global_name` or `@username`; unknown ids stay raw. */
+export function resolveMentions(text: string, mentions?: Json[]): string {
+  if (!Array.isArray(mentions) || !mentions.length) return text;
+  const names = new Map<string, string>();
+  for (const u of mentions) {
+    const name = u?.global_name || u?.username;
+    if (u?.id && name) names.set(String(u.id), String(name));
+  }
+  if (!names.size) return text;
+  return text.replace(/<@!?([^>\s]+)>/g, (raw, id) => {
+    const name = names.get(id);
+    return name ? `@${name}` : raw;
+  });
+}
+
 /** The last messages of a thread as "name: text" lines, oldest first, so Lumi can follow the conversation. */
 export async function threadHistory(env: Env, channelId: string, appId: string, skip = ""): Promise<string> {
   if (!env.DISCORD_BOT_TOKEN || !channelId) return "";
@@ -49,7 +64,11 @@ export async function threadHistory(env: Env, channelId: string, appId: string, 
     const messages: Json[] = await bot(env, "GET", `/channels/${channelId}/messages?limit=15`);
     return messages.reverse()
       .filter((m) => m.id !== skip && String(m.content || "").trim())
-      .map((m) => `${m.author?.id === appId || m.author?.bot ? "Lumi" : m.author?.global_name || m.author?.username || "someone"}: ${clip(String(m.content).replace(/\s+/g, " "), 400)}`)
+      .map((m) => {
+        const who = m.author?.id === appId || m.author?.bot ? "Lumi" : m.author?.global_name || m.author?.username || "someone";
+        const text = resolveMentions(String(m.content), m.mentions).replace(/\s+/g, " ").trim();
+        return `${who}: ${clip(text, 400)}`;
+      })
       .join("\n");
   } catch {
     return "";

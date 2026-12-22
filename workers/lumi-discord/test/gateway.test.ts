@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { forLumi, onMessage, requestText } from "../src/chat.ts";
+import { threadHistory } from "../src/discord.ts";
 import { INTENTS, LumiGateway } from "../src/gateway.ts";
 import { tierFromRoles } from "../src/github.ts";
 
@@ -65,6 +66,17 @@ describe("who the message is for", () => {
   test("the mention is taken out of the request", () => {
     assert.equal(requestText(message(), ME), "who mentors crumb?");
   });
+  test("other users' mentions resolve to @global_name or @username; unknown ids stay raw", () => {
+    const msg = message({
+      content: `<@!${ME}> what did <@1316764765628137509> and <@!101> tell <@99999>?`,
+      mentions: [
+        { id: ME, username: "Lumi", global_name: "Lumi" },
+        { id: "1316764765628137509", username: "souvik", global_name: "Souvik" },
+        { id: "101", username: "ada", global_name: null },
+      ],
+    });
+    assert.equal(requestText(msg, ME), "what did @Souvik and @ada tell <@99999>?");
+  });
   test("roles decide the tier", () => {
     assert.equal(tierFromRoles(["111"], ENV), "admin");
     assert.equal(tierFromRoles(["222"], ENV), "mentor");
@@ -118,6 +130,39 @@ describe("onMessage", () => {
     const calls = mockNetwork(0);
     await onMessage(ENV as never, message({ mentions: [] }), ME);
     assert.equal(calls.length, 0);
+  });
+
+  test("thread title and model prompt use resolved @names instead of raw user ids", async () => {
+    const calls = mockNetwork(0);
+    await onMessage(ENV as never, message({
+      content: `<@${ME}> what did <@1316764765628137509> merge?`,
+      mentions: [
+        { id: ME, username: "Lumi" },
+        { id: "1316764765628137509", username: "souvik", global_name: "Souvik" },
+      ],
+    }), ME);
+    const [made] = posts(calls);
+    assert.equal(made.body.name, "💬 what did @Souvik merge?");
+    const prompt = calls.find((c) => c.url.includes("pollinations"))!.body.messages[1].content;
+    assert.equal(prompt, "what did @Souvik merge?");
+  });
+});
+
+describe("threadHistory", () => {
+  test("resolves @mentions in earlier thread messages and keeps unknown ids raw", async () => {
+    mock.method(globalThis, "fetch", async () => Response.json([
+      {
+        id: "m2",
+        content: "ask <@1316764765628137509> and <@!101> about <@99999>",
+        author: { id: "42", username: "ada" },
+        mentions: [
+          { id: "1316764765628137509", username: "souvik", global_name: "Souvik" },
+          { id: "101", username: "bob", global_name: null },
+        ],
+      },
+    ]));
+    const history = await threadHistory(ENV as never, "c1", ME);
+    assert.equal(history, "ada: ask @Souvik and @bob about <@99999>");
   });
 });
 

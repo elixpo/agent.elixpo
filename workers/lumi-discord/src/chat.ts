@@ -10,7 +10,7 @@
 
 import { plan } from "./ai.ts";
 import { digestAction } from "./digest.ts";
-import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
+import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, resolveMentions, threadHistory } from "./discord.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, check, tierFromRoles } from "./github.ts";
 import { NO_PINGS, clip } from "./ui.ts";
@@ -23,9 +23,10 @@ export function forLumi(msg: Json, me: string): boolean {
   return mentioned || replied;
 }
 
-/** The message without Lumi's mention. */
+/** The message without Lumi's mention, with other @mentions resolved to names. */
 export function requestText(msg: Json, me: string): string {
-  return String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "").replace(/\s+/g, " ").trim();
+  const withoutMe = String(msg.content || "").replace(new RegExp(`<@!?${me}>`, "g"), "");
+  return resolveMentions(withoutMe, msg.mentions).replace(/\s+/g, " ").trim();
 }
 
 async function limited(env: Env, userId: string): Promise<boolean> {
