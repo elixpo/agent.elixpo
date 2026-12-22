@@ -5,7 +5,7 @@
  *
  * - In a text channel, Lumi opens a thread on that message and answers there.
  * - In a thread, she reads the recent conversation and replies to the message.
- * - Planned GitHub changes are shown with Confirm / Cancel buttons that only the asker can press.
+ * - Planned GitHub changes run straight away, with no confirmation step; what happened goes under her answer.
  */
 
 import { plan } from "./ai.ts";

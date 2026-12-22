@@ -13,6 +13,16 @@ export interface Env {
   DIGEST?: { idFromName(name: string): unknown; get(id: unknown): { fetch(input: string, init?: RequestInit): Promise<Response> } }; // digest subscriptions
   TEXT_MODEL?: string; // defaults to openai/gpt-5.4-nano
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> }; // Workers rate-limit binding
+  CRUMB_DISCORD_BOT_TOKEN?: string; // the public Crumb bot's token; its gateway instance stays off without it
+  CRUMB_BOT?: { dispatch(event: GatewayEvent): Promise<unknown> }; // service binding: crumb-discord, entrypoint GatewayEvents
+}
+
+/** What the "crumb" gateway instance hands to the crumb-discord Worker, one call per Discord event. */
+export interface GatewayEvent {
+  bot: "crumb";
+  t: string; // READY, MESSAGE_CREATE, GUILD_CREATE or GUILD_DELETE
+  d: Record<string, any>; // the event's data as Discord sent it; for READY only { user_id }
+  me: string; // the bot's own user id ("" before the first READY)
 }
 
 export type Json = Record<string, any>;

@@ -20,13 +20,19 @@
   },
   // Each person may call /ask and "Ask Lumi" 5 times a minute (free Workers rate limiting).
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }],
-  // One Durable Object holds the Gateway connection, so Lumi sees @mentions and replies to her.
-  // A second one holds the /digest subscriptions.
+  // LumiGateway holds the Gateway connections, one instance per bot ("lumi", and "crumb" when it is set up),
+  // so Lumi sees @mentions and replies to her. LumiDigest holds the /digest subscriptions.
   "durable_objects": {
     "bindings": [{ "name": "GATEWAY", "class_name": "LumiGateway" }, { "name": "DIGEST", "class_name": "LumiDigest" }]
   },
+  // The Crumb bot (elixpo/crumb.elixpo#572) runs as a second instance of LumiGateway and hands its events to
+  // the crumb-discord Worker over this binding. Wrangler refuses to deploy a binding to a Worker that doesn't
+  // exist yet, so it stays commented out until crumb-discord (with its GatewayEvents entrypoint) is deployed.
+  // Then uncomment it, deploy, and set the CRUMB_DISCORD_BOT_TOKEN secret. Without both, the instance stays off.
+  // A second always-on connection goes over the Workers Free plan's daily Durable Object duration: see the README.
+  // "services": [{ "binding": "CRUMB_BOT", "service": "crumb-discord", "entrypoint": "GatewayEvents" }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LumiGateway"] }, { "tag": "v2", "new_sqlite_classes": ["LumiDigest"] }],
-  // Every minute the Worker checks the connection and brings it back if it dropped.
+  // Every minute the Worker checks each bot's connection and brings it back if it dropped.
   // 03:30 UTC (09:00 in India) it posts the /digest threads; keep in step with DIGEST_CRON in src/digest.ts.
   "triggers": { "crons": ["* * * * *", "30 3 * * *"] }
 }

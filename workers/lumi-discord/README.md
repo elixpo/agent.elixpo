@@ -20,7 +20,7 @@ What she reads is fenced as data, never instructions.
   - **Inside a thread,** `/ask` reads the last 15 messages first, so follow-up questions work like a conversation.
   - **Right-click a message in a thread → Apps → Ask Lumi** answers publicly in the thread, with the same context. Outside threads, Ask Lumi stays private.
 - **@Lumi and replies:** mention her in any channel, or reply to one of her messages, and she answers like `/ask` does. In a text channel she opens a thread on the message; in a thread she reads the conversation and replies to the message.
-  - This uses a live Gateway connection: one Durable Object (`src/gateway.ts`) holds the WebSocket, and a cron trigger checks it every minute and resumes the session if it dropped.
+  - This uses a live Gateway connection: the `LumiGateway` Durable Object (`src/gateway.ts`) holds the WebSocket in its `lumi` instance, and a cron trigger checks it every minute and resumes the session if it dropped. `GET /gateway` on the Worker says, one line per bot, whether each connection is up.
   - Messages that don't mention or reply to Lumi are dropped at once, so they cost nothing.
   - Needs **Message Content Intent** turned on (Developer Portal → Bot → Privileged Gateway Intents) and the `DISCORD_BOT_TOKEN` secret.
   - With `private: True`, or without the `DISCORD_BOT_TOKEN` secret, Lumi answers in place.
@@ -99,6 +99,8 @@ The server itself is built by [`discord/setup_discord.py`](../../discord/README.
    | `GITHUB_TOKEN` | A token with no scopes, for a higher GitHub read limit |
    | `DISCORD_BOT_TOKEN` | Lets `/ask` open a thread for each answer, and writes the #mod-log audit line. Pipe it in without printing: `cat ~/.config/elixpo-discord/bot-token \| npx wrangler secret put DISCORD_BOT_TOKEN` |
 
+   | `CRUMB_DISCORD_BOT_TOKEN` | Optional. The public Crumb bot's token. See [The Crumb bot](#the-crumb-bot-second-gateway-instance); don't set it on the Workers Free plan. |
+
 3. **Interactions endpoint:** in the Developer Portal, set **Interactions Endpoint URL** to the Worker URL (`https://lumi-discord.<account>.workers.dev`).
 4. **Register the commands:**
    `DISCORD_BOT_TOKEN=... DISCORD_APPLICATION_ID=... node scripts/register-commands.mjs`
@@ -118,8 +120,29 @@ To add a command:
 | `src/ui.ts` | Cards, buttons and notices |
 | `src/data.ts` | Projects and ideas |
 | `src/chat.ts` | @mentions and replies: who the message is for, thread or reply, answer and buttons |
-| `src/gateway.ts` | The Gateway connection (Durable Object): login, resume, heartbeats |
+| `src/gateway.ts` | The Gateway connections (Durable Object, one instance per bot): login, resume, heartbeats, and handing the Crumb bot's events to crumb-discord |
 | `src/discord.ts` | Bot API calls, thread history, the answer and confirmation shapes |
+
+## The Crumb bot (second gateway instance)
+
+The public Crumb bot ([elixpo/crumb.elixpo#572](https://github.com/elixpo/crumb.elixpo/issues/572)) shares this Worker's `LumiGateway` class instead of adding a second Durable Object setup. It is a second instance of the class, `GATEWAY.idFromName("crumb")`, with its own bot application and token.
+
+- **How an instance knows its bot:** the cron calls `/ensure?bot=<name>`. The instance saves the name the first time, and reads it back after a restart. An instance that was never told is `lumi`, which is how Lumi's instance from before this change keeps its session.
+- **What it does:** it logs in with `CRUMB_DISCORD_BOT_TOKEN`, the GUILDS, GUILD_MESSAGES, DIRECT_MESSAGES and MESSAGE_CONTENT intents, and browser/device `crumb`. It does not answer anyone itself. It hands `READY` (the bot's user id only), `MESSAGE_CREATE`, `GUILD_CREATE` and `GUILD_DELETE` to the crumb-discord Worker over the `CRUMB_BOT` service binding:
+
+  ```ts
+  env.CRUMB_BOT.dispatch({ bot: "crumb", t, d, me }) // crumb-discord's GatewayEvents entrypoint (WorkerEntrypoint RPC)
+  ```
+
+  It doesn't wait for the answer. A call that fails or takes longer than 10 seconds is saved as the instance's last error (shown by `/gateway`) and goes no further, so crumb-discord can never drop either connection.
+- **Off by default:** without both `CRUMB_DISCORD_BOT_TOKEN` and the `CRUMB_BOT` binding, the cron never wakes the instance and `/gateway` says `crumb: off`.
+
+**Cost on the Workers Free plan.** A Gateway connection is an outgoing WebSocket, so it can't hibernate, and the object is billed for duration the whole time it is connected (128 MB × 86,400 s = 10,800 GB-s a day). The Free plan allows 13,000 GB-s a day across all Durable Objects, so Lumi's connection alone uses about 83% of it, and two always-on connections (21,600 GB-s a day) would use it up by about 14:30 UTC. Past the limit, Durable Object calls fail for the rest of the day, Lumi's included. Run the Crumb bot only on Workers Paid: it includes 400,000 GB-s a month, both connections use about 648,000, and the extra 248,000 costs about $3.10 a month at $12.50 per million GB-s.
+
+**Deploy order.** Wrangler refuses to deploy a service binding to a Worker that doesn't exist, so the `CRUMB_BOT` binding is commented out in `wrangler.jsonc`:
+1. Deploy crumb-discord, with a `GatewayEvents` entrypoint that has a `dispatch(event)` method.
+2. Uncomment the `services` line in `wrangler.jsonc` and deploy this Worker (push to `main`).
+3. Set the token: `npx wrangler secret put CRUMB_DISCORD_BOT_TOKEN`. Within a minute the cron connects the bot; check with `GET /gateway`.
 
 ## Tests
 
@@ -132,4 +155,5 @@ The tests mock `fetch` and sign requests with a throwaway key, so they need no D
 - `/ask` answers, planned actions and refusals;
 - changes running straight away, role refusals, assigning and labels;
 - several changes in one request;
-- the audit log.
+- the audit log;
+- the Gateway: Lumi's login and resume (including an instance saved before there were several bots), the Crumb bot's own login, the events it forwards, staying off without its token or binding, and a failing or hanging Crumb Worker leaving the connection up.
