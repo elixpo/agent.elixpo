@@ -735,6 +735,8 @@ def caption_prompt(news: dict | list[dict], theme: art.Theme, style: dict) -> tu
         "Avoid:", *[f"- {line}" for line in cap["avoid"]],
         f"Keep it under {cap['length']['instagram_max_chars']} characters, hashtags included.",
         "Thank people only, never bots (dependabot, renovate, github-actions, elixpoo).",
+        "Name people by their GitHub username with no @ (\"thanks to ann on GitHub\"): on Instagram and "
+        "LinkedIn an @ tags whoever owns that name there, who may be a stranger.",
         f"End with at most {cap['hashtags']['max']} hashtags, always including "
         f"{' '.join(cap['hashtags']['always'])}; optional: {' '.join(cap['hashtags']['optional'])}.",
         CAPTION_GUIDE[news["kind"]],
@@ -744,6 +746,15 @@ def caption_prompt(news: dict | list[dict], theme: art.Theme, style: dict) -> tu
     ])
     user = f"Occasion: {theme.greeting or theme.name} ({theme.kind}).\n\n{news['text']}"
     return system, user
+
+
+# An @ that would tag someone: not part of an email or URL (a@b.com, github.com/@x).
+HANDLE = re.compile(r"(?<![\w/.])@(?=[A-Za-z0-9])")
+
+
+def strip_handles(text: str) -> str:
+    """Drop the @ from @handles, so a GitHub username never tags a stranger on Instagram or LinkedIn."""
+    return HANDLE.sub("", text)
 
 
 def lint_caption(text: str, style: dict) -> list[str]:
@@ -761,6 +772,8 @@ def lint_caption(text: str, style: dict) -> list[str]:
             problems.append(f"missing {tag}")
     if "!!" in text:
         problems.append("exclamation-mark chain")
+    if HANDLE.search(text):
+        problems.append("uses @handles; write GitHub usernames without @")
     bots = re.findall(r"@[\w-]+\[bot\]|@(?:dependabot|renovate|github-actions|elixpoo)\b", text, re.I)
     if bots:
         problems.append(f"thanks a bot ({', '.join(sorted(set(bots)))}); thank people only")
@@ -776,6 +789,9 @@ def write_caption(model: str, news: dict, theme: art.Theme, style: dict, timeout
     if problems:  # one retry with the exact problems; small models overshoot lengths
         retry = f"{user}\n\nYour last caption:\n{text}\n\nProblems: {'; '.join(problems)}. Fix them."
         text, info = _chat(model, system, retry, timeout)
+        problems = lint_caption(text, style)
+    if any(p.startswith("uses @handles") for p in problems):  # fixable without the model
+        text = strip_handles(text)
         problems = lint_caption(text, style)
     return {"text": text, "problems": problems, "info": info, "system": system, "user": user,
             "seconds": round(time.monotonic() - started, 1)}

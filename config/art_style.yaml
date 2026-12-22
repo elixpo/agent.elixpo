@@ -339,5 +339,5 @@ caption:
   example: >-
     Snow outside, cocoa inside. ☕ Elixpoo, the agent that keeps our GitHub tidy, got a
     Doctor this week: it watches how many tokens each run spends and stops a run that starts
-    looping, before it costs anything. Thanks to @koustavx08 for building it.
+    looping, before it costs anything. Thanks to koustavx08 on GitHub for building it.
     github.com/elixpo/agent.elixpo/pull/86
