@@ -7,7 +7,7 @@ import { agentSystem, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
-import { linkChannels } from "../src/ui.ts";
+import { hideLinkPreviews, linkChannels } from "../src/ui.ts";
 
 const hex = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes as ArrayBuffer).toString("hex");
 const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -57,6 +57,9 @@ function mockNetwork(model: unknown = { reply: "Start with the contributor guide
     if (call.url.startsWith("https://api.github.com")) {
       return Response.json({ number: 7, html_url: "https://github.com/elixpo/crumb.elixpo/issues/7", body: "Old text" }, { status: call.method === "POST" ? 201 : 200 });
     }
+    if (call.url.endsWith("/messages/@original")) return Response.json({ id: "m1", channel_id: "c1" });
+    if (call.url.endsWith("/threads")) return Response.json({ id: "555" });
+    if (call.url.startsWith("https://discord.com/api/v10/channels/")) return Response.json({ id: "x" });
     return new Response(null, { status: 204 });
   });
   return calls;
@@ -127,6 +130,11 @@ describe("helpers", () => {
     assert.equal(linkChannels("See https://x.test/a#help and crumb#12 and #nope"), "See https://x.test/a#help and crumb#12 and #nope");
   });
 
+  test("links are wrapped so Discord shows no preview", () => {
+    assert.equal(hideLinkPreviews("See https://gsoc.elixpo.com/ideas/."), "See <https://gsoc.elixpo.com/ideas/>.");
+    assert.equal(hideLinkPreviews("[guide](https://x.test/g) and <https://x.test/already>"), "[guide](<https://x.test/g>) and <https://x.test/already>");
+  });
+
   test("the context never claims GSoC acceptance", () => {
     assert.match(CONTEXT, /applying to be a mentoring organisation/);
     assert.match(CONTEXT, /crumb\.elixpo/);
@@ -183,6 +191,50 @@ describe("/ask", () => {
     const reply = await send(ask("hi"), { ...ENV, LIMITER: { limit: async () => ({ success: false }) } });
     assert.equal(reply.data.flags, 64);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe("threads", () => {
+  const BOT = { ...ENV, DISCORD_BOT_TOKEN: "bt" };
+  const inChannel = (q: string, m: object = MEMBER, channelType = 0) => ({ ...ask(q, m), guild_id: "g", channel: { id: "c1", type: channelType } });
+  const channelPosts = (calls: Call[]) => calls.filter((c) => c.url.startsWith("https://discord.com/api/v10/channels/"));
+
+  test("a public /ask leaves the question in the channel and answers in a thread", async () => {
+    const calls = mockNetwork({ reply: "Bamboo first, then https://gsoc.elixpo.com/contributor-guide/", actions: [] });
+    await send(inChannel("how do I start?"), BOT);
+    assert.match(patched(calls).content, /^> how do I start\?\n-# 🧵/);
+    const [made, answer] = channelPosts(calls);
+    assert.equal(made.url, "https://discord.com/api/v10/channels/c1/messages/m1/threads");
+    assert.match(made.body.name, /how do I start/);
+    assert.equal(answer.url, "https://discord.com/api/v10/channels/555/messages");
+    assert.equal(answer.body.content, "Bamboo first, then <https://gsoc.elixpo.com/contributor-guide/>");
+  });
+
+  test("planned changes are confirmed privately, and their results land in the thread", async () => {
+    const calls = mockNetwork({ reply: "On it.", actions: [{ tool: "open_issue", repo: "crumb.elixpo", title: "Crash", body: "It crashes." }] });
+    await send(inChannel("open an issue: saving crashes crumb"), BOT);
+    const [confirmation] = followUps(calls);
+    assert.equal(confirmation.flags, 64);
+    assert.equal(confirmation.components[0].components[0].custom_id, "ask-ok:555");
+
+    const after = mockNetwork();
+    await send(press("ask-ok:555", MEMBER, confirmation), BOT);
+    const result = channelPosts(after).find((c) => c.url.endsWith("/channels/555/messages"))!;
+    assert.match(result.body.content, /Opened crumb\.elixpo#7/);
+    assert.equal(followUps(after).length, 0);
+  });
+
+  test("inside a thread, privately, or without the bot token, Lumi answers in place", async () => {
+    for (const [interaction, env] of [
+      [inChannel("hi", MEMBER, 11), BOT],
+      [{ ...inChannel("hi"), data: { type: 1, name: "ask", options: [{ name: "question", type: 3, value: "hi" }, { name: "private", type: 5, value: true }] } }, BOT],
+      [inChannel("hi"), ENV],
+    ] as [object, object][]) {
+      const calls = mockNetwork();
+      await send(interaction, env);
+      assert.equal(channelPosts(calls).length, 0);
+      assert.match(patched(calls).content, /Start with the contributor guide/);
+    }
   });
 });
 

@@ -94,9 +94,19 @@ export const CHANNELS: Record<string, string> = {
 export const linkChannels = (text: string) =>
   text.replace(/(?<![\w/])#([a-z0-9-]+)(?![\w-])/g, (all, name: string) => (CHANNELS[name] ? `<#${CHANNELS[name]}>` : all));
 
+/** Wraps links in < > so Discord shows no preview: bare URLs and [text](url) links alike. */
+export function hideLinkPreviews(text: string): string {
+  return text
+    .replace(/\]\((https?:\/\/[^)\s<>]+)\)/g, "](<$1>)")
+    .replace(/(?<![<(\w])https?:\/\/[^\s<>()]+/g, (url) => {
+      const trail = url.match(/[.,!?;:'"]+$/)?.[0] ?? "";
+      return `<${url.slice(0, url.length - trail.length)}>${trail}`;
+    });
+}
+
 /** A plain-text answer: the question quoted on one line, then the answer, within Discord's 2000 characters. */
 export function plainAnswer(question: string, answer: string, note = ""): Json {
   const quote = question ? `> ${clip(question.replace(/\s+/g, " "), 200)}\n` : "";
   const tail = note ? `\n-# ${note}` : "";
-  return { content: quote + clip(linkChannels(answer), 2000 - quote.length - tail.length) + tail, embeds: [] };
+  return { content: quote + clip(hideLinkPreviews(linkChannels(answer)), 2000 - quote.length - tail.length) + tail, embeds: [] };
 }

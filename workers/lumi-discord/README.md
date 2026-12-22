@@ -6,7 +6,11 @@ Lumi runs as a Cloudflare Worker. Discord sends every slash command, button pres
 
 **`/ask` is the one command for everything.** People say it all in one go: a question, or what to change on GitHub and where. One model call answers and plans the GitHub actions they asked for.
 
-- **Answers** appear in the channel, or only to the asker with `private: True`.
+- **Answers** go in a **thread** so the channel stays readable. The channel keeps only the quoted question, and the answer and any results go in a thread under it.
+  - Inside a thread, or with `private: True`, Lumi answers in place.
+  - Threads need the `DISCORD_BOT_TOKEN` secret. Without it, Lumi answers in place.
+- **Answers are plain markdown text, not cards.** Links are wrapped in `< >` so Discord shows no previews, and `#channel` names become clickable.
+- **Persona:** Lumi is a mischievous little panda: one kind quip at most, and the joke never changes a fact, a link or an action.
 - **Planned changes** go to the asker as a private confirmation. It shows each change in full: the issue text, the new title, the comment. Nothing happens until they press **Confirm**.
 - **On Confirm,** Lumi checks the asker's role again, runs each change in order, posts a one-line result in the channel and logs each change in `#mod-log`.
 
@@ -71,6 +75,7 @@ The server itself is built by [`discord/setup_discord.py`](../../discord/README.
    | `GITHUB_WRITE_TOKEN` | The GitHub actions `/ask` plans. A fine-grained token for the elixpo organisation with Issues and Pull requests set to read and write. Nothing else. |
    | `AUDIT_WEBHOOK` | The Lumi Audit webhook URL from `~/.config/elixpo-discord/webhooks.json` (the `mod-log` entry) |
    | `GITHUB_TOKEN` | A token with no scopes, for a higher GitHub read limit |
+   | `DISCORD_BOT_TOKEN` | Lets `/ask` open a thread for each answer. Pipe it in without printing: `cat ~/.config/elixpo-discord/bot-token \| npx wrangler secret put DISCORD_BOT_TOKEN` |
 
 3. **Interactions endpoint:** in the Developer Portal, set **Interactions Endpoint URL** to the Worker URL (`https://lumi-discord.<account>.workers.dev`).
 4. **Register the commands:**

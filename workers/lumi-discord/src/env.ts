@@ -5,6 +5,7 @@ export interface Env {
   GSOC_SITE: string;
   GITHUB_TOKEN?: string; // optional, read-only: raises the GitHub rate limit; needs no scopes
   GITHUB_WRITE_TOKEN?: string; // issues and pull requests: write, for the actions /ask plans
+  DISCORD_BOT_TOKEN?: string; // lets /ask open a thread for its answer; without it Lumi answers in place
   POLLINATIONS_KEY?: string; // text model for /ask and "Ask Lumi"
   AUDIT_WEBHOOK?: string; // the "Lumi Audit" webhook in #mod-log; every GitHub action is logged there
   STAFF_ROLE_IDS?: string; // comma-separated role ids that may change existing issues and PRs; Administrators always can

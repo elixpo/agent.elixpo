@@ -17,7 +17,7 @@ import { aboutReply, plan } from "./ai.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, type Tier, actionEmbed, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
-import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, notice, plainAnswer } from "./ui.ts";
+import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, actions, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice, plainAnswer } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 export { ago, buttons, card } from "./ui.ts";
@@ -233,19 +233,38 @@ export function answerCard(question: string, reply: string, refused: string[]): 
 }
 
 /** The private confirmation: one card per action and Confirm / Cancel. Discord allows 6000 characters in all. */
-export function confirmMessage(planned: Action[]): Json {
+export function confirmMessage(planned: Action[], thread = ""): Json {
   const budget = Math.floor(4800 / Math.max(planned.length, 1));
   return {
     content: `**Confirm ${planned.length === 1 ? "this change" : `these ${planned.length} changes`}?** Only you can see this.`,
     embeds: planned.map((a) => actionEmbed(a, budget)),
-    components: actions(["Confirm", "ask-ok", 3, "✅"], ["Cancel", "ask-no", 2]),
+    components: actions(["Confirm", thread ? `ask-ok:${thread}` : "ask-ok", 3, "✅"], ["Cancel", "ask-no", 2]),
     flags: EPHEMERAL,
   };
 }
 
-/** Plans, then answers in place; any actions go to a private confirmation. */
-async function ask(env: Env, appId: string, token: string, question: string, t: Tier): Promise<void> {
+/** A Discord API call as the bot (threads need it; interactions can't open them). */
+async function bot(env: Env, method: string, path: string, body?: unknown): Promise<Json> {
+  const res = await fetch(`https://discord.com/api/v10${path}`, {
+    method,
+    headers: { authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, "content-type": "application/json", "user-agent": UA },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`Discord answered ${res.status}`);
+  return res.json();
+}
+
+const THREAD_TYPES = [10, 11, 12];
+
+/**
+ * Plans, then answers. A public /ask in a normal channel gets a thread: the channel keeps only the
+ * quoted question, and the answer (and any results) go in the thread, so the chat stays readable.
+ * Private asks, asks inside a thread, or a missing bot token answer in place.
+ */
+async function ask(env: Env, interaction: Json, question: string, t: Tier, privately: boolean): Promise<void> {
+  const appId = interaction.application_id, token = interaction.token;
   let planned: Action[] = [];
+  let thread = "";
   try {
     const p = await plan(env, question, t);
     const refused: string[] = [];
@@ -254,16 +273,32 @@ async function ask(env: Env, appId: string, token: string, question: string, t: 
       if (typeof checked === "string") refused.push(checked);
       else planned.push(checked);
     }
-    await patchOriginal(appId, token, answerCard(question, p.reply, refused));
+    const answer = answerCard(question, p.reply, refused);
+    const threadable = !privately && env.DISCORD_BOT_TOKEN && interaction.guild_id && !THREAD_TYPES.includes(interaction.channel?.type);
+    if (threadable) {
+      try {
+        const starter = await patchOriginal(appId, token, { content: `> ${clip(question.replace(/\s+/g, " "), 200)}\n-# 🧵 Lumi is answering in the thread`, embeds: [] });
+        const made = await bot(env, "POST", `/channels/${starter.channel_id}/messages/${starter.id}/threads`, {
+          name: clip(`💬 ${question.replace(/\s+/g, " ")}`, 100), auto_archive_duration: 1440,
+        });
+        thread = String(made.id);
+        await bot(env, "POST", `/channels/${thread}/messages`, { ...answerCard("", p.reply, refused), allowed_mentions: NO_PINGS });
+      } catch {
+        thread = "";
+        await patchOriginal(appId, token, answer); // no thread after all: answer in place
+      }
+    } else {
+      await patchOriginal(appId, token, answer);
+    }
   } catch (err) {
     await patchOriginal(appId, token, errorReply((err as Error).message));
     return;
   }
-  if (planned.length) await postFollowUp(appId, token, confirmMessage(planned));
+  if (planned.length) await postFollowUp(appId, token, confirmMessage(planned, thread));
 }
 
 /** Runs confirmed actions one by one, re-checking each against the presser's role. */
-async function confirm(env: Env, appId: string, token: string, raws: Json[], t: Tier, who: { id: string; name: string }): Promise<void> {
+async function confirm(env: Env, appId: string, token: string, raws: Json[], t: Tier, who: { id: string; name: string }, thread = ""): Promise<void> {
   const lines: string[] = [];
   const done: { text: string; url: string }[] = [];
   for (const raw of raws) {
@@ -284,13 +319,20 @@ async function confirm(env: Env, appId: string, token: string, raws: Json[], t: 
   const ok = done.length === raws.length;
   await patchOriginal(appId, token, {
     content: "",
-    embeds: [card({ title: ok ? "Done" : done.length ? "Partly done" : "Nothing changed", description: lines.join("\n"), color: ok ? COLOR.ok : COLOR.warn })],
+    embeds: [card({ title: ok ? "Done" : done.length ? "Partly done" : "Nothing changed", description: hideLinkPreviews(lines.join("\n")), color: ok ? COLOR.ok : COLOR.warn })],
     components: [],
   });
   if (done.length) {
-    await postFollowUp(appId, token, {
-      content: `🐼 For <@${who.id}>: ${done.map((d) => `[${clip(d.text, 120)}](<${d.url}>)`).join(" · ")}`,
-    });
+    const result = { content: `🐼 For <@${who.id}>: ${done.map((d) => `[${clip(d.text, 120)}](<${d.url}>)`).join(" · ")}`, allowed_mentions: NO_PINGS };
+    if (thread && env.DISCORD_BOT_TOKEN) {
+      try {
+        await bot(env, "POST", `/channels/${thread}/messages`, result);
+        return;
+      } catch {
+        // the thread is gone: fall back to the channel
+      }
+    }
+    await postFollowUp(appId, token, result);
   }
 }
 
@@ -298,12 +340,14 @@ async function confirm(env: Env, appId: string, token: string, raws: Json[], t: 
 
 const hook = (appId: string, token: string) => `https://discord.com/api/v10/webhooks/${appId}/${token}`;
 
-async function patchOriginal(appId: string, token: string, body: Json): Promise<void> {
-  await fetch(`${hook(appId, token)}/messages/@original`, {
+async function patchOriginal(appId: string, token: string, body: Json): Promise<Json> {
+  const res = await fetch(`${hook(appId, token)}/messages/@original`, {
     method: "PATCH",
     headers: { "content-type": "application/json", "user-agent": UA },
     body: JSON.stringify({ allowed_mentions: NO_PINGS, ...body }),
   });
+  if (!res.ok) throw new Error(`Discord answered ${res.status}`);
+  return res.status === 204 ? {} : res.json();
 }
 
 async function followUp(appId: string, token: string, make: () => Promise<Json>): Promise<void> {
@@ -361,10 +405,11 @@ export default {
       if (id === "ask-no") {
         return json({ type: 7, data: { content: "", embeds: [card({ title: "Cancelled", description: "Nothing was changed.", color: COLOR.warn })], components: [] } });
       }
-      if (id === "ask-ok") {
+      if (id === "ask-ok" || id.startsWith("ask-ok:")) {
         const raws = actionsFrom(interaction.message);
         if (!raws.length) return reply(notice("That has expired", "Ask again with `/ask`.", COLOR.warn));
-        ctx.waitUntil(confirm(env, appId, token, raws, tier(interaction.member, env), who));
+        const thread = id.startsWith("ask-ok:") ? id.slice("ask-ok:".length).replace(/\D/g, "") : "";
+        ctx.waitUntil(confirm(env, appId, token, raws, tier(interaction.member, env), who, thread));
         // Remove the buttons at once, so a second press can't run the changes twice.
         return json({ type: 7, data: { content: "Working on it…", embeds: interaction.message.embeds, components: [] } });
       }
@@ -398,7 +443,7 @@ export default {
         if (!question) return reply(notice("Ask me something", "Try `/ask how do I start contributing?`"));
         if (await tooFast(env, who.id)) return reply(SLOW_DOWN);
         const privately = Boolean(option(data, "private"));
-        ctx.waitUntil(ask(env, appId, token, question, tier(interaction.member, env)));
+        ctx.waitUntil(ask(env, interaction, question, tier(interaction.member, env), privately));
         return json(privately ? { type: 5, data: { flags: EPHEMERAL } } : { type: 5 });
       }
       default:
