@@ -16,7 +16,7 @@ import { PROJECTS } from "./data.ts";
 import { REPOS } from "./repos.ts";
 import { type Sources, fill } from "./sources.ts";
 import { member } from "./team.ts";
-import { COLOR, UA, card, clip } from "./ui.ts";
+import { COLOR, UA, UserError, card, clip } from "./ui.ts";
 
 export type Tier = "admin" | "mentor" | "member";
 
@@ -183,7 +183,7 @@ export function asker(interaction: Json): { id: string; name: string } {
 }
 
 export async function gh(env: Env, method: string, path: string, body?: unknown): Promise<Json> {
-  if (!env.GITHUB_WRITE_TOKEN) throw new Error("GitHub write access isn't set up yet");
+  if (!env.GITHUB_WRITE_TOKEN) throw new UserError("GitHub write access isn't set up yet");
   const res = await fetch(`https://api.github.com${path}`, {
     method,
     headers: {
