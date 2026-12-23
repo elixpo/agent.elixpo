@@ -41,6 +41,34 @@ test("pageText drops scripts, styles and tags", () => {
 });
 
 describe("runKnowledge", () => {
+  test("read advertises later headings and selects a section with its subsections", async () => {
+    const doc = [
+      "# Guide", "x".repeat(3600), "~~~sh", "## Contributing example", "~~~",
+      "## Install", "setup", "## Contributing to Sketch", "fork it", "### Tests", "npm test",
+      "```sh", "# shell comment", "```", "open a PR", "## License", "MIT",
+    ].join("\r\n");
+    mock.method(globalThis, "fetch", async () => new Response(doc));
+    const read = { tool: "read", repo: "sketch.elixpo", path: "README.md" } as const;
+    const preview = await runKnowledge(ENV, read);
+    assert.match(preview, /the file goes on: ## Install, ## Contributing to Sketch, ### Tests, ## License/);
+    const lookup = checkKnowledge({ ...read, section: "  cOnTrIbUt  " });
+    assert.ok(typeof lookup !== "string");
+    const out = await runKnowledge(ENV, lookup);
+    assert.match(out, /## Contributing to Sketch[\s\S]*### Tests[\s\S]*open a PR/);
+    assert.doesNotMatch(out, /setup|License|example/);
+    assert.match(await runKnowledge(ENV, { ...read, section: "absent" }), /No matching/);
+  });
+
+  test("read stops at higher headings and still bounds long sections", async () => {
+    mock.method(globalThis, "fetch", async () => new Response("## Build\nrun\n# Next\n" + "x".repeat(4000)));
+    const read = { tool: "read", repo: "crumb.elixpo", path: "docs/setup.md" } as const;
+    assert.match(await runKnowledge(ENV, { ...read, section: "Build" }), /## Build\nrun\n$/);
+    const out = await runKnowledge(ENV, { ...read, section: "Next" });
+    assert.match(out, /the file goes on/);
+    assert.ok(out.length < 3800);
+    assert.deepEqual(checkKnowledge({ ...read, path: "app.ts", section: "Build" }), { ...read, path: "app.ts" });
+  });
+
   test("read fetches the raw file and links it", async () => {
     const urls: string[] = [];
     mock.method(globalThis, "fetch", async (url: string) => {
