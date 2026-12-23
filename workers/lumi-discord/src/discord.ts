@@ -1,6 +1,6 @@
 /** Talking to Discord as the bot (threads, messages, history) and the shared answer and confirmation shapes. */
 
-import { TEAM_PINGS } from "./team.ts";
+import { TEAM_PINGS, fixTeamTags } from "./team.ts";
 import type { Env, Json } from "./env.ts";
 import { type Action, actionEmbed } from "./github.ts";
 import { EPHEMERAL, UA, actions, clip, plainAnswer } from "./ui.ts";
@@ -8,7 +8,7 @@ import { EPHEMERAL, UA, actions, clip, plainAnswer } from "./ui.ts";
 /** The answer as plain text, plus a small note on anything Lumi refused to plan. */
 export function answerCard(reply: string, refused: string[]): Json {
   return {
-    ...plainAnswer("", reply || "Done thinking, but I have nothing to add.", [...new Set(refused)].join(" ")),
+    ...plainAnswer("", fixTeamTags(reply) || "Done thinking, but I have nothing to add.", [...new Set(refused)].join(" ")),
     allowed_mentions: TEAM_PINGS,
   };
 }

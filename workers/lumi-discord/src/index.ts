@@ -17,10 +17,11 @@ import { aboutReply, plan } from "./ai.ts";
 import { readThread } from "./sources.ts";
 import { onGitHub } from "./welcome.ts";
 import { DIGEST_CRON, digestAction, runDigests } from "./digest.ts";
+import { runPlanned } from "./post.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
-import { type Tier, actionsFrom, applyActions, asker, audit, canEdit, check, run, tier } from "./github.ts";
+import { type Tier, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
 import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, UserError, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
@@ -261,7 +262,7 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
     const convo = inThread ? await readThread(env, String(channel.id || interaction.channel_id || ""), appId) : { history: "", sources: {} };
     const p = await plan(env, question, t, convo.history, who.id);
     // GitHub changes run straight away (no confirmation); the results go under her reply.
-    const done = p.actions.length ? await applyActions(env, p.actions, t, who, { ...convo.sources, this: question }) : [];
+    const done = p.actions.length ? await runPlanned(env, p.actions, t, who, String(interaction.guild_id || ""), { ...convo.sources, this: question }) : [];
     const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel.id ? channel : { id: interaction.channel_id }, p.digest.github) : "";
     const answer = answerCard([p.reply, outcome, ...done].filter(Boolean).join("\n"), []);
     const threadType = THREAD_FOR[channel.type];

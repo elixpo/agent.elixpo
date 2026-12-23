@@ -13,7 +13,8 @@ import { digestAction } from "./digest.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, resolveMentions } from "./discord.ts";
 import { addFiles, fileBlocks, keepLines, readFiles, readThread } from "./sources.ts";
 import type { Env, Json } from "./env.ts";
-import { applyActions, tierFromRoles } from "./github.ts";
+import { tierFromRoles } from "./github.ts";
+import { runPlanned } from "./post.ts";
 import { NO_PINGS, UserError, clip } from "./ui.ts";
 
 /** True when the message is for Lumi: it mentions her or replies to her, in a server, from a person. */
@@ -90,8 +91,8 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
     const sources = addFiles({ ...thread.sources, this: text }, files);
     const who = { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") };
     const p = await plan(env, files.length ? `${request}\n\n${fileBlocks(files)}` : request, t, thread.history, who.id);
-    // GitHub changes run straight away (no confirmation); the results go under her reply.
-    const done = p.actions.length ? await applyActions(env, p.actions, t, who, sources) : [];
+    // GitHub changes and posts run straight away (no confirmation); the results go under her reply.
+    const done = p.actions.length ? await runPlanned(env, p.actions, t, who, String(msg.guild_id || ""), sources) : [];
     const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel, p.digest.github) : "";
     await reply(answerCard([p.reply, outcome, ...done].filter(Boolean).join("\n"), []), target, inPlace);
   } catch (err) {
