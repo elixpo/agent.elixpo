@@ -54,7 +54,8 @@ def desired_callers(root: Path, config: dict[str, Any]) -> dict[str, bytes]:
     desired: dict[str, bytes] = {}
     for capability, filename in CALLERS.items():
         if config.get(capability):
-            desired[f".github/workflows/{filename}"] = (root / "distribution" / "workflows" / filename).read_bytes()
+            path = root / "distribution" / "workflows" / filename
+        desired[f".github/workflows/{filename}"] = path.read_bytes().replace(b"\r\n", b"\n")
     return desired
 
 
@@ -83,7 +84,7 @@ async def plan_repository(api, owner: str, repo: str, desired: dict[str, bytes])
             if getattr(getattr(exc, "response", None), "status_code", None) != 404:
                 raise
             current = None
-        if current != wanted:
+        if current is None or current.replace(b"\r\n", b"\n") != wanted:
             changes.append(CallerChange(path, wanted, "add" if current is None else "update"))
     return changes
 
