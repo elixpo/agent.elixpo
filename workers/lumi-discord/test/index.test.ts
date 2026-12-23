@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
+import { commands } from "../src/commands.ts";
 import worker, { buttons, card, statusReply, verify } from "../src/index.ts";
 
 const hex = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes as ArrayBuffer).toString("hex");
@@ -148,4 +149,27 @@ describe("statusReply with fetch mocked", () => {
     assert.doesNotMatch(embed.description, /status\.test/);
     assert.match(embed.description, /I couldn't do that just now\./);
   });
+});
+
+test("every registered slash command appears in /help and reaches a handler", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  async function invoke(name: string) {
+    const pending: Promise<unknown>[] = [];
+    const body = JSON.stringify({ type: 2, application_id: "app", token: "tok", data: { type: 1, name } });
+    const response = await worker.fetch(await signed(body), { ...ENV, DISCORD_PUBLIC_KEY: PUBLIC_KEY }, {
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    } as never);
+    await Promise.all(pending);
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+
+  const help = JSON.stringify((await invoke("help")).data.embeds);
+  for (const { name, type } of commands) {
+    if ((type ?? 1) !== 1) continue;
+    assert.match(help, new RegExp("/" + name + "\\b"), name);
+    const result = await invoke(name);
+    assert.ok([4, 5].includes(result.type), name);
+    assert.doesNotMatch(result.data?.content ?? "", /I don't know that command yet/, name);
+  }
 });

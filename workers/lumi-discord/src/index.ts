@@ -216,7 +216,7 @@ export function helpReply(staff = false): Json {
     ]],
     ["🔎 Look things up", [
       "`/status` health of every Elixpo service · `/changelog <project>` latest merges",
-      "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links`",
+      "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links` · `/help` this guide",
       "**@Lumi send me a morning digest**: your PRs, reviews and assignments every day in your own thread",
     ]],
   ];

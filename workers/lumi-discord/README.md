@@ -108,7 +108,7 @@ The server itself is built by [`discord/setup_discord.py`](../../discord/README.
    `DISCORD_BOT_TOKEN=... DISCORD_APPLICATION_ID=... node scripts/register-commands.mjs`
 
 To add a command:
-1. Add it to `scripts/register-commands.mjs` and to `src/index.ts`.
+1. Add it to `src/commands.ts` and to `src/index.ts`.
 2. Add a test.
 3. Deploy and register again.
 
