@@ -84,3 +84,46 @@ describe("applyActions with long material", () => {
     assert.equal(patch.body.body, `## Summary\nS\n\n${SKILL}`);
   });
 });
+
+describe("context the model doesn't lose", () => {
+  const ENV = { DISCORD_BOT_TOKEN: "t" } as never;
+  const STARTER = { id: "555", content: "<@900> let Divyanshu know I've added him as reviewer on 14 crumb PRs", author: { id: "42", username: "elixpo" } };
+
+  test("a thread's first message is fetched from the parent channel (the type 21 placeholder)", async () => {
+    const urls: string[] = [];
+    mock.method(globalThis, "fetch", async (url: string) => {
+      urls.push(String(url));
+      if (String(url).endsWith("/channels/c1/messages/555")) return Response.json(STARTER);
+      return Response.json([
+        { id: "3", content: "change the narration to your language", author: { id: "42", username: "elixpo" } },
+        { id: "2", content: "Passing this on in #review-requests.", author: { id: "900", bot: true } },
+        { id: "1", type: 21, content: "", message_reference: { channel_id: "c1", message_id: "555" }, author: { id: "42" } },
+      ]);
+    });
+    const { history } = await readThread(ENV, "555", "900", "3", { parent: "c1" });
+    assert.match(history, /^\[m1\] elixpo: <@900> let Divyanshu know I've added him as reviewer on 14 crumb PRs/);
+    assert.match(history, /\[m2\] Lumi: Passing this on/);
+    assert.equal(urls.filter((u) => u.endsWith("/messages/555")).length, 1, "fetched once, not again for the parent check");
+  });
+
+  test("if the placeholder fell out of the window, the starter is still fetched through the parent", async () => {
+    mock.method(globalThis, "fetch", async (url: string) => {
+      if (String(url).endsWith("/channels/c1/messages/555")) return Response.json(STARTER);
+      return Response.json([{ id: "9", content: "and now?", author: { id: "42", username: "elixpo" } }]);
+    });
+    const { history } = await readThread(ENV, "555", "900", "", { parent: "c1" });
+    assert.match(history, /^\[m1\] elixpo: .*let Divyanshu know/);
+    assert.match(history, /\[m2\] elixpo: and now\?/);
+  });
+
+  test("in a channel, the recent messages before the mention are read", async () => {
+    const urls: string[] = [];
+    mock.method(globalThis, "fetch", async (url: string) => {
+      urls.push(String(url));
+      return Response.json([{ id: "7", content: "the deploy failed on falera", author: { id: "5", username: "vivek" } }]);
+    });
+    const { history } = await readThread(ENV, "c1", "900", "8", { limit: 10, before: "8" });
+    assert.equal(urls[0], "https://discord.com/api/v10/channels/c1/messages?limit=10&before=8");
+    assert.match(history, /\[m1\] vivek: the deploy failed on falera/);
+  });
+});

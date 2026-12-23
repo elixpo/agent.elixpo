@@ -176,7 +176,7 @@ describe("onMessage", () => {
     const [made] = posts(calls);
     assert.equal(made.body.name, "💬 what did @Souvik merge?");
     const prompt = calls.find((c) => c.url.includes("pollinations"))!.body.messages[1].content;
-    assert.equal(prompt, "what did @Souvik merge?");
+    assert.match(prompt, /\n\nNew request:\nwhat did @Souvik merge\?$/); // the channel's recent messages come first, as context
   });
 
   test("keeps the typing indicator on every 8s while plan() runs and stops after reply or error", async (t) => {
