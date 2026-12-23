@@ -99,3 +99,32 @@ describe("post", () => {
     assert.ok(!calls.some((c) => c.url.startsWith("https://api.github.com")));
   });
 });
+
+describe("relaying in Lumi's own voice", () => {
+  test("the prompt asks her to retell the message, not to repost the asker's first person", () => {
+    const s = agentSystem("admin");
+    assert.match(s, /retold in your own voice as Lumi passing it on/);
+    assert.match(s, /"I've added you as reviewer" becomes "Ayushman has added you as a reviewer"/);
+    assert.match(s, /Only when they ask for their exact words/);
+  });
+
+  test("replace rewrites her earlier post instead of posting again", async () => {
+    const calls = mockDiscord();
+    const line = await postAction(ENV, {
+      channel: "review-requests", text: "Hey Divyanshu! Ayushman has added you as a reviewer on 14 Crumb PRs.", tag: [],
+      replace: "https://discord.com/channels/1582072918311960668/12/1585171278766022669",
+    }, "admin", WHO, "1582072918311960668");
+    const edit = calls.find((c) => c.method === "PATCH")!;
+    assert.equal(edit.url, "https://discord.com/api/v10/channels/12/messages/1585171278766022669");
+    assert.match(edit.body.content, /^Hey Divyanshu! Ayushman has added you/);
+    assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/channels/12/messages")), "no second post");
+    assert.match(line, /^✅ \[Rewrote the post in <#12>\]/);
+  });
+
+  test("a link from another server is never edited; it posts normally", async () => {
+    const calls = mockDiscord();
+    await postAction(ENV, { channel: "general", text: "hi", replace: "https://discord.com/channels/999/12/5" }, "admin", WHO, "g1");
+    assert.ok(!calls.some((c) => c.method === "PATCH"));
+    assert.ok(calls.some((c) => c.method === "POST" && c.url.endsWith("/channels/12/messages")));
+  });
+});

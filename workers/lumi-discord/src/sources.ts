@@ -70,11 +70,27 @@ export function fill(text: string, sources: Sources): string {
  * The last messages of a thread, oldest first, as "[m1] name: text" (line breaks kept), with their
  * attached text files; and the sources the labels stand for.
  */
-export async function readThread(env: Env, channelId: string, appId: string, skip = ""): Promise<{ history: string; sources: Sources }> {
+export async function readThread(
+  env: Env,
+  channelId: string,
+  appId: string,
+  skip = "",
+  opts: { limit?: number; before?: string; parent?: string } = {},
+): Promise<{ history: string; sources: Sources }> {
   const sources: Sources = {};
   if (!env.DISCORD_BOT_TOKEN || !channelId) return { history: "", sources };
   try {
-    const messages: Json[] = (await bot(env, "GET", `/channels/${channelId}/messages?limit=15`)).reverse();
+    const query = `limit=${opts.limit ?? 15}${opts.before ? `&before=${opts.before}` : ""}`;
+    let messages: Json[] = (await bot(env, "GET", `/channels/${channelId}/messages?${query}`)).reverse();
+    // A thread opened from a message starts with an empty placeholder (type 21); the real first message
+    // stays in the parent channel. Fetch it, or the thread loses what it is about.
+    const starter = async (channel: string, id: string) => bot(env, "GET", `/channels/${channel}/messages/${id}`).catch(() => null);
+    messages = await Promise.all(messages.map(async (m) =>
+      m.type === 21 && m.message_reference?.message_id ? (await starter(m.message_reference.channel_id, m.message_reference.message_id)) || m : m));
+    if (opts.parent && !messages.some((m) => m.id === channelId)) {
+      const first = await starter(opts.parent, channelId); // the thread id is its starter message's id
+      if (first?.id) messages.unshift(first);
+    }
     const lines: string[] = [];
     let n = 0;
     for (const m of messages) {

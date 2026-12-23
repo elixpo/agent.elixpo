@@ -12,8 +12,11 @@ import { TEAM, fixTeamTags, member } from "./team.ts";
 import { clip } from "./ui.ts";
 
 export const POST_HELP =
-  'post {"channel","text","tag":[...]}: post a message in another channel of this server. channel: its name without emoji, like "mentors". ' +
-  "text: the message to pass on; keep their words exactly (use {{this}} or {{m2}} for pasted text). tag: team names to ping, like [\"Vivek\"].";
+  'post {"channel","text","tag":[...],"replace"}: post a message in another channel of this server. channel: its name without emoji, like "mentors". ' +
+  "text: the message retold in your own voice as Lumi passing it on: greet who it's for, say who it's from by name, and turn the asker's \"I\", \"me\" and \"my\" into their name " +
+  "(\"I've added you as reviewer\" becomes \"Ayushman has added you as a reviewer\"). Keep every fact, number, name, repo and PR number. " +
+  "Only when they ask for their exact words (\"post exactly\", \"quote me\") use {{this}} or {{m2}}. tag: team names to ping, like [\"Divyanshu\"]. " +
+  "replace: the link of a message you posted earlier (from your ✅ Posted in line) to rewrite that post instead of posting again.";
 
 const TEXT_CHANNELS = [0, 5];
 
@@ -39,17 +42,27 @@ export async function postAction(env: Env, raw: Json, t: Tier, who: { id: string
   const text = clip(fixTeamTags(fill(String(raw?.text || ""), sources)).trim(), 1800);
   if (!text) return "❓ What should I post?";
   if (!guildId) return "⚠️ I can only post inside the server.";
-  const channel = findChannel(await bot(env, "GET", `/guilds/${guildId}/channels`), String(raw?.channel || ""));
-  if (!channel) return `❓ Which channel? I couldn't find exactly one called "${clip(String(raw?.channel || "?"), 40)}".`;
   const tagged = (Array.isArray(raw?.tag) ? raw.tag : [])
     .map((name: unknown) => member(String(name)))
     .filter((m: unknown): m is (typeof TEAM)[number] => Boolean(m));
   const ids = [...new Set(tagged.map((m: (typeof TEAM)[number]) => m.id))];
   const lead = ids.filter((id) => !text.includes(`<@${id}>`)).map((id) => `<@${id}>`).join(" ");
-  const sent = await bot(env, "POST", `/channels/${channel.id}/messages`, {
+  const message = {
     content: `${lead ? `${lead} ` : ""}${text}\n-# From ${who.name}, through Lumi`,
     allowed_mentions: { parse: [], users: TEAM.map((m) => m.id) },
-  });
+  };
+  // "Rewrite that post": edit Lumi's own earlier message (Discord only lets her edit her own) instead of posting twice.
+  const old = String(raw?.replace || "").match(/discord\.com\/channels\/(\d+)\/(\d+)\/(\d+)/);
+  if (old && old[1] === guildId) {
+    await bot(env, "PATCH", `/channels/${old[2]}/messages/${old[3]}`, message);
+    const url = `https://discord.com/channels/${guildId}/${old[2]}/${old[3]}`;
+    const done = `Rewrote the post in <#${old[2]}>`;
+    await audit(env, who, t, done, url);
+    return `✅ [${done}](<${url}>)`;
+  }
+  const channel = findChannel(await bot(env, "GET", `/guilds/${guildId}/channels`), String(raw?.channel || ""));
+  if (!channel) return `❓ Which channel? I couldn't find exactly one called "${clip(String(raw?.channel || "?"), 40)}".`;
+  const sent = await bot(env, "POST", `/channels/${channel.id}/messages`, message);
   const url = `https://discord.com/channels/${guildId}/${channel.id}/${sent.id}`;
   const done = `Posted in #${bareName(String(channel.name))}`;
   await audit(env, who, t, done, url);

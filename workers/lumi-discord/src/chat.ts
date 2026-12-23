@@ -86,7 +86,10 @@ export async function onMessage(env: Env, msg: Json, me: string): Promise<void> 
   }
   const stopTyping = keepTyping(env, target);
   try {
-    const thread = inThread ? await readThread(env, target, me, msg.id) : { history: "", sources: {} };
+    // In a thread: the thread (with its first message). In a channel: the last few messages before this one.
+    const thread = inThread
+      ? await readThread(env, target, me, msg.id, { parent: String(channel.parent_id || "") })
+      : await readThread(env, String(msg.channel_id), me, msg.id, { limit: 10, before: String(msg.id) });
     const files = await readFiles(msg.attachments);
     const sources = addFiles({ ...thread.sources, this: text }, files);
     const who = { id: String(msg.author.id), name: String(msg.author.global_name || msg.author.username || "someone") };

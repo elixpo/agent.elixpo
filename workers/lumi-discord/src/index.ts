@@ -259,7 +259,10 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
   let thread = "";
   try {
     const inThread = THREAD_TYPES.includes(channel.type);
-    const convo = inThread ? await readThread(env, String(channel.id || interaction.channel_id || ""), appId) : { history: "", sources: {} };
+    const here = String(channel.id || interaction.channel_id || "");
+    const convo = inThread
+      ? await readThread(env, here, appId, "", { parent: String(channel.parent_id || "") })
+      : await readThread(env, here, appId, "", { limit: 10 });
     const p = await plan(env, question, t, convo.history, who.id);
     // GitHub changes run straight away (no confirmation); the results go under her reply.
     const done = p.actions.length ? await runPlanned(env, p.actions, t, who, String(interaction.guild_id || ""), { ...convo.sources, this: question }) : [];
