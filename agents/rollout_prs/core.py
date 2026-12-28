@@ -55,7 +55,9 @@ def desired_callers(root: Path, config: dict[str, Any]) -> dict[str, bytes]:
     for capability, filename in CALLERS.items():
         if config.get(capability):
             path = root / "distribution" / "workflows" / filename
-        desired[f".github/workflows/{filename}"] = path.read_bytes().replace(b"\r\n", b"\n")
+            desired[f".github/workflows/{filename}"] = path.read_bytes().replace(
+                b"\r\n", b"\n"
+            )
     return desired
 
 

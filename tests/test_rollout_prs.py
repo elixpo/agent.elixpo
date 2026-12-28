@@ -83,8 +83,8 @@ async def test_plan_reports_only_missing_or_changed_callers(tmp_path) -> None:
     api = API()
     api.files[".github/workflows/elixpoo-triage.yml"] = b"triage\n"
 
-    api.files[".github/workflows/elixpoo-review.yml"] = b"mentions\n"
-    api.files[".github/workflows/elixpoo-merge-memory.yml"] = b"mentions\n"
+    assert ".github/workflows/elixpoo-review.yml" not in desired
+    assert ".github/workflows/elixpoo-merge-memory.yml" not in desired
     changes = await plan_repository(api, "elixpo", "alpha", desired)
 
     assert [(change.path, change.status) for change in changes] == [
@@ -120,5 +120,4 @@ async def test_crlf_callers_are_not_reported_as_changed(tmp_path) -> None:
     api = API()
     api.files[".github/workflows/elixpoo-triage.yml"] = b"triage\r\n"
     api.files[".github/workflows/elixpoo-mentions.yml"] = b"mentions\r\n"
-    api.files.update({path: content.replace(b"\n", b"\r\n") for path, content in desired.items()})
     assert await plan_repository(api, "elixpo", "alpha", desired) == []
