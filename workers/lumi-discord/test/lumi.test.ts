@@ -56,6 +56,14 @@ function mockNetwork(model: unknown = { reply: "Start with the contributor guide
       return Response.json({ choices: [{ message: { content: typeof model === "string" ? model : JSON.stringify(model) } }] });
     }
     if (call.url.startsWith("https://api.github.com")) {
+      if (call.url.endsWith("/labels?per_page=100")) return Response.json([{ name: "security" }, { name: "bug" }, { name: "good first issue" }]);
+      if (call.url.includes("/users/ghost")) return Response.json({ message: "Not Found" }, { status: 404 });
+      if (call.url.includes("/users/")) return Response.json({ login: call.url.split("/").pop() });
+      if (call.url.endsWith("/assignees")) {
+        // GitHub skips assignees it won't accept and still answers 201.
+        const accepted = (call.body.assignees as string[]).filter((l) => l !== "outsider").map((login) => ({ login }));
+        return Response.json({ number: 7, assignees: accepted }, { status: 201 });
+      }
       return Response.json({ number: 7, html_url: "https://github.com/elixpo/crumb.elixpo/issues/7", body: "Old text" }, { status: call.method === "POST" ? 201 : 200 });
     }
     if (call.url.endsWith("/messages/@original")) return Response.json({ id: "m1", channel_id: "c1" });
@@ -180,30 +188,82 @@ describe("/ask", () => {
     assert.deepEqual(await send(ask("hi", MEMBER, [{ name: "private", type: 5, value: true }])), { type: 5, data: { flags: 64 } });
   });
 
-  test("a member asking for an issue gets a private confirmation, and nothing changes yet", async () => {
+  test("a member asking for an issue gets it opened right away, logged, with the result in the answer", async () => {
     const calls = mockNetwork({
-      reply: "I'll open this issue in crumb.elixpo.",
-      actions: [{ tool: "open_issue", repo: "crumb.elixpo", title: "Crash on save", body: "## What happens\nIt crashes." }],
+      reply: "Opening it in crumb.elixpo.",
+      actions: [{ tool: "open_issue", repo: "crumb.elixpo", title: "Crash on save", body: "## What happens\nIt crashes. cc @octocat" }],
     });
-    await send(ask("saving crashes crumb, open an issue"));
-    const [confirmation] = followUps(calls);
-    assert.equal(confirmation.flags, 64);
-    assert.equal(confirmation.embeds[0].description, "## What happens\nIt crashes.");
-    assert.deepEqual(confirmation.components[0].components.map((b: { custom_id: string }) => b.custom_id), ["ask-ok", "ask-no"]);
+    await send(ask("saving crashes crumb, open an issue"), AUDITED);
+    const [created] = github(calls);
+    assert.equal(created.url, "https://api.github.com/repos/elixpo/crumb.elixpo/issues");
+    assert.match(created.body.body, /cc @\u200boctocat/);
+    assert.match(patched(calls).content, /✅ \[Opened crumb\.elixpo#7: Crash on save\]/);
+    assert.equal(followUps(calls).length, 0);
+    assert.ok(calls.some((c) => c.url === AUDIT_URL));
+  });
+
+  test("a member asking to rename someone's PR is refused, and nothing changes", async () => {
+    const calls = mockNetwork({ reply: "Renaming it.", actions: [{ tool: "set_title", repo: "crumb.elixpo", number: 4, title: "Mine now" }] });
+    await send(ask("rename crumb.elixpo#4 to Mine now"));
+    assert.match(patched(calls).content, /⛔ Only mentors and admins/);
     assert.equal(github(calls).length, 0);
   });
 
-  test("a member asking to rename someone's PR is refused before any confirmation", async () => {
-    const calls = mockNetwork({ reply: "Renaming it.", actions: [{ tool: "set_title", repo: "crumb.elixpo", number: 4, title: "Mine now" }] });
-    await send(ask("rename crumb.elixpo#4 to Mine now"));
-    assert.match(patched(calls).content, /-# Only mentors and admins/);
-    assert.equal(followUps(calls).length, 0);
+  test("assigning: the team by name, anyone else needs a GitHub username, and GitHub must accept it", async () => {
+    const assign = (login: string) => ({ tool: "assign", repo: "agent.elixpo", number: 150, login });
+    let calls = mockNetwork({ reply: "Assigning.", actions: [assign("<@1423320736424001736>")] });
+    await send(ask("assign #150 to @Bhumika", MENTOR));
+    assert.match(patched(calls).content, /❓ I need their GitHub username to assign agent\.elixpo#150\.\nWhat is it\?/);
+    assert.equal(github(calls).length, 0);
+
+    calls = mockNetwork({ reply: "Assigning.", actions: [assign("Souvik")] });
+    await send(ask("assign #150 to souvik", MENTOR));
+    assert.deepEqual(github(calls).at(-1)!.body, { assignees: ["dasouvik122005"] });
+    assert.match(patched(calls).content, /✅ \[Assigned agent\.elixpo#150 to dasouvik122005\]/);
+
+    calls = mockNetwork({ reply: "Assigning.", actions: [assign("ghost")] });
+    await send(ask("assign #150 to ghost", MENTOR));
+    assert.match(patched(calls).content, /❓ There's no GitHub user called ghost/);
+    assert.ok(!github(calls).some((c) => c.url.endsWith("/assignees")));
+
+    calls = mockNetwork({ reply: "Assigning.", actions: [assign("outsider")] });
+    await send(ask("assign #150 to outsider", MENTOR));
+    assert.match(patched(calls).content, /⚠️ GitHub didn't let me assign outsider/);
+    assert.doesNotMatch(patched(calls).content, /✅/);
+  });
+
+  test("labels must already exist; names are matched without case", async () => {
+    let calls = mockNetwork({ reply: "Labelling.", actions: [{ tool: "add_labels", repo: "crumb.elixpo", number: 3, labels: ["Bug"] }] });
+    await send(ask("label crumb#3 bug", MENTOR));
+    assert.deepEqual(github(calls).at(-1)!.body, { labels: ["bug"] });
+
+    calls = mockNetwork({ reply: "Labelling.", actions: [{ tool: "add_labels", repo: "crumb.elixpo", number: 3, labels: ["bugg"] }] });
+    await send(ask("label crumb#3 bugg", MENTOR));
+    assert.match(patched(calls).content, /⚠️ crumb\.elixpo has no label "bugg"\.\nLabels there: security, bug, good first issue/);
+    assert.ok(!github(calls).some((c) => c.method === "POST"));
   });
 
   test("says so when the text model isn't set up", async () => {
     const calls = mockNetwork();
     await send(ask("hi"), { ...ENV, POLLINATIONS_KEY: undefined });
     assert.match(patched(calls).embeds[0].description, /isn't set up yet/);
+  });
+
+  test("hides raw upstream model errors from Discord and logs them", async () => {
+    const calls: Call[] = [];
+    const logged: unknown[][] = [];
+    mock.method(console, "error", (...args: unknown[]) => { logged.push(args); });
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const call = { url: String(url), method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(call);
+      if (call.url.includes("pollinations")) return new Response("upstream failure", { status: 502 });
+      return new Response(null, { status: 204 });
+    });
+    await send(ask("hi"));
+    const desc = patched(calls).embeds[0].description;
+    assert.match(desc, /I couldn't do that just now\./);
+    assert.doesNotMatch(desc, /502|text model/);
+    assert.equal(logged.length, 1);
   });
 
   test("slows down people who ask too fast", async () => {
@@ -224,12 +284,13 @@ describe("threads", () => {
     await send(inChannel("how do I start?"), BOT);
     const discord = calls.filter((c) => c.url.startsWith("https://discord.com")).map((c) => `${c.method} ${c.url.replace(/https:\/\/discord\.com\/api\/v10/, "")}`);
     assert.deepEqual(discord, [
+      "GET /channels/c1/messages?limit=10", // the channel's recent messages, read as context
       "POST /channels/c1/threads",
       "PUT /channels/555/thread-members/42",
       "POST /channels/555/messages",
       "DELETE /webhooks/app/tok/messages/@original",
     ]);
-    const [made, , answer] = channelPosts(calls);
+    const [made, , answer] = channelPosts(calls).filter((c) => c.method !== "GET");
     assert.equal(made.body.type, 11);
     assert.match(made.body.name, /how do I start/);
     assert.equal(answer.body.content, "Bamboo first, then <https://gsoc.elixpo.com/contributor-guide/>");
@@ -256,22 +317,16 @@ describe("threads", () => {
       data: { type: 3, name: "Ask Lumi", target_id: "m1", resolved: { messages: { m1: { content: "why did that work?", author: { username: "ada" } } } } },
     }, BOT);
     assert.deepEqual(reply, { type: 5 });
-    assert.match(calls.find((c) => c.url.includes("pollinations"))!.body.messages[1].content, /Earlier in this Discord thread/);
+    assert.match(calls.find((c) => c.url.includes("pollinations"))!.body.messages[1].content, /Earlier messages here, in this thread or channel/);
     assert.equal(patched(calls).content, "Because the cache was stale.");
   });
 
-  test("planned changes are confirmed privately, and their results land in the thread", async () => {
+  test("planned changes run at once, and the result is in the answer in the thread", async () => {
     const calls = mockNetwork({ reply: "On it.", actions: [{ tool: "open_issue", repo: "crumb.elixpo", title: "Crash", body: "It crashes." }] });
     await send(inChannel("open an issue: saving crashes crumb"), BOT);
-    const [confirmation] = followUps(calls);
-    assert.equal(confirmation.flags, 64);
-    assert.equal(confirmation.components[0].components[0].custom_id, "ask-ok:555");
-
-    const after = mockNetwork();
-    await send(press("ask-ok:555", MEMBER, confirmation), BOT);
-    const result = channelPosts(after).find((c) => c.url.endsWith("/channels/555/messages"))!;
-    assert.match(result.body.content, /Opened crumb\.elixpo#7/);
-    assert.equal(followUps(after).length, 0);
+    const answer = channelPosts(calls).find((c) => c.url.endsWith("/channels/555/messages"))!;
+    assert.match(answer.body.content, /On it\.\n✅ \[Opened crumb\.elixpo#7: Crash\]/);
+    assert.equal(followUps(calls).length, 0);
   });
 
   test("privately, or without the bot token, Lumi answers in place", async () => {
@@ -281,7 +336,7 @@ describe("threads", () => {
     ] as [object, object][]) {
       const calls = mockNetwork();
       await send(interaction, env);
-      assert.equal(channelPosts(calls).length, 0);
+      assert.equal(channelPosts(calls).filter((c) => c.method !== "GET").length, 0); // reading context is fine; nothing is posted
       assert.equal(patched(calls).content, "Start with the contributor guide.");
     }
   });
@@ -319,8 +374,8 @@ describe("Confirm", () => {
       { tool: "edit_description", repo: "crumb.elixpo", number: 12, body: "Tracked in #94." },
     )), AUDITED);
     const gh = github(calls).map((c) => `${c.method} ${c.url.replace("https://api.github.com/repos/elixpo/crumb.elixpo", "")}`);
-    assert.deepEqual(gh, ["PATCH /issues/12", "POST /issues/12/labels", "GET /issues/12", "PATCH /issues/12"]);
-    assert.equal(github(calls)[3].body.body, "Old text\n\nTracked in #94.");
+    assert.deepEqual(gh, ["PATCH /issues/12", "GET /labels?per_page=100", "POST /issues/12/labels", "GET /issues/12", "PATCH /issues/12"]);
+    assert.equal(github(calls)[4].body.body, "Old text\n\nTracked in #94.");
     assert.equal(calls.filter((c) => c.url === AUDIT_URL).length, 3);
   });
 

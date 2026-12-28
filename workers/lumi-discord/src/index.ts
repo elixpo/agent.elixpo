@@ -8,22 +8,27 @@
  * - /ask is the one place to ask for anything: Lumi answers from a fixed Elixpo context and, in the
  *   same model call, plans the GitHub actions the person asked for. Which actions are allowed depends
  *   on their Discord role: anyone can open an issue; mentors and admins can also edit issues and pull
- *   requests. Nothing changes until they press Confirm, and every action goes to #mod-log.
+ *   requests. Changes run straight away (no confirmation step), and every one goes to #mod-log.
  * - "Ask Lumi" on a message explains it, privately.
  * Feeds (#status, #pr-updates, #announcements) are posted separately, also as Lumi with her bot token.
  */
 
 import { aboutReply, plan } from "./ai.ts";
+import { readThread } from "./sources.ts";
+import { onGitHub } from "./welcome.ts";
+import { DIGEST_CRON, digestAction, runDigests } from "./digest.ts";
+import { runPlanned } from "./post.ts";
 import { THREAD_FOR, THREAD_TYPES, answerCard, bot, confirmMessage, threadHistory } from "./discord.ts";
 import { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 import type { Env, Json } from "./env.ts";
-import { type Action, type Tier, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
-import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
+import { type Tier, actionsFrom, asker, audit, canEdit, check, run, tier } from "./github.ts";
+import { COLOR, ELIXPO_ICON, EPHEMERAL, NO_PINGS, UA, UserError, ago, buttons, card, clip, errorReply, hideLinkPreviews, notice } from "./ui.ts";
 
 export { IDEAS, IDEA_FACTS, LOOK, PROJECTS } from "./data.ts";
 export { ago, buttons, card } from "./ui.ts";
 export { answerCard, confirmMessage, threadHistory } from "./discord.ts";
 export { LumiGateway } from "./gateway.ts";
+export { LumiDigest } from "./digest.ts";
 export type { Env } from "./env.ts";
 
 const HEALTH: Record<string, [string, string]> = {
@@ -206,13 +211,14 @@ export function helpReply(staff = false): Json {
       staff
         ? "• *rename crumb.elixpo#12 to \"Sandbox: deny network by default\", label it security and assign octocat*"
         : "• Changing existing issues and pull requests is for mentors and admins.",
-      "I show you exactly what I'll change and wait for **Confirm**. Add `private: True` to keep the answer to yourself.",
+      "I make the change straight away and show you what happened. Every change is logged in #mod-log. Add `private: True` to keep the answer to yourself.",
       "Or just **@Lumi** in any channel, or reply to one of my messages: I answer in a thread and follow the conversation.",
       "Right-click a message → **Apps → Ask Lumi** to get it explained.",
     ]],
     ["🔎 Look things up", [
       "`/status` health of every Elixpo service · `/changelog <project>` latest merges",
-      "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links`",
+      "`/warmups [project]` open, unassigned warm-up issues · `/ideas` GSoC 2027 ideas · `/links` · `/help` this guide",
+      "**@Lumi send me a morning digest**: your PRs, reviews and assignments every day in your own thread",
     ]],
   ];
   if (staff) groups.push(["🛡️ Mentors and admins", ["Every change I make for you is logged in #mod-log."]]);
@@ -250,19 +256,18 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
   const appId = interaction.application_id, token = interaction.token;
   const channel = interaction.channel || {};
   const who = asker(interaction);
-  let planned: Action[] = [];
   let thread = "";
   try {
     const inThread = THREAD_TYPES.includes(channel.type);
-    const history = inThread ? await threadHistory(env, String(channel.id || interaction.channel_id || ""), appId) : "";
-    const p = await plan(env, question, t, history);
-    const refused: string[] = [];
-    for (const raw of p.actions) {
-      const checked = check(raw, t);
-      if (typeof checked === "string") refused.push(checked);
-      else planned.push(checked);
-    }
-    const answer = answerCard(p.reply, refused);
+    const here = String(channel.id || interaction.channel_id || "");
+    const convo = inThread
+      ? await readThread(env, here, appId, "", { parent: String(channel.parent_id || "") })
+      : await readThread(env, here, appId, "", { limit: 10 });
+    const p = await plan(env, question, t, convo.history, who.id);
+    // GitHub changes run straight away (no confirmation); the results go under her reply.
+    const done = p.actions.length ? await runPlanned(env, p.actions, t, who, String(interaction.guild_id || ""), { ...convo.sources, this: question }) : [];
+    const outcome = p.digest ? await digestAction(env, p.digest.do, who, channel.id ? channel : { id: interaction.channel_id }, p.digest.github) : "";
+    const answer = answerCard([p.reply, outcome, ...done].filter(Boolean).join("\n"), []);
     const threadType = THREAD_FOR[channel.type];
     if (!privately && env.DISCORD_BOT_TOKEN && interaction.guild_id && threadType) {
       try {
@@ -271,7 +276,7 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
         });
         thread = String(made.id);
         await bot(env, "PUT", `/channels/${thread}/thread-members/${who.id}`).catch(() => undefined); // so it shows up for them
-        await bot(env, "POST", `/channels/${thread}/messages`, { ...answer, allowed_mentions: NO_PINGS });
+        await bot(env, "POST", `/channels/${thread}/messages`, answer);
         await deleteOriginal(appId, token);
       } catch {
         thread = "";
@@ -281,10 +286,10 @@ async function ask(env: Env, interaction: Json, question: string, t: Tier, priva
       await patchOriginal(appId, token, answer);
     }
   } catch (err) {
-    await patchOriginal(appId, token, errorReply((err as Error).message));
+    console.error("ask failed:", err);
+    await patchOriginal(appId, token, errorReply(err));
     return;
   }
-  if (planned.length) await postFollowUp(appId, token, confirmMessage(planned, thread || (THREAD_TYPES.includes(channel.type) ? String(channel.id) : "")));
 }
 
 /** Runs confirmed actions one by one, re-checking each against the presser's role. */
@@ -303,7 +308,8 @@ async function confirm(env: Env, appId: string, token: string, raws: Json[], t: 
       done.push({ text: r.done, url: r.url });
       await audit(env, who, t, r.done, r.url);
     } catch (err) {
-      lines.push(`⚠️ ${(err as Error).message}`);
+      console.error("confirm action failed:", err);
+      lines.push(`⚠️ ${err instanceof UserError ? err.message : "couldn't finish that on GitHub right now"}`);
     }
   }
   const ok = done.length === raws.length;
@@ -345,7 +351,8 @@ async function followUp(appId: string, token: string, make: () => Promise<Json>)
   try {
     body = await make();
   } catch (err) {
-    body = errorReply((err as Error).message);
+    console.error("followUp failed:", err);
+    body = errorReply(err);
   }
   await patchOriginal(appId, token, body);
 }
@@ -371,8 +378,12 @@ async function tooFast(env: Env, userId: string): Promise<boolean> {
 const SLOW_DOWN = notice("One moment", "You're going a little fast. Try again in a minute.", COLOR.warn);
 
 export default {
-  /** Every minute: make sure the Gateway connection (for @mentions and replies) is up. */
-  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+  /** Every minute: make sure the Gateway connection (for @mentions and replies) is up. Each morning: the PR digests. */
+  async scheduled(event: { cron?: string }, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (event?.cron === DIGEST_CRON) {
+      if (env.DIGEST && env.DISCORD_BOT_TOKEN) ctx.waitUntil(runDigests(env));
+      return;
+    }
     if (!env.GATEWAY || !env.DISCORD_BOT_TOKEN) return;
     const stub = env.GATEWAY.get(env.GATEWAY.idFromName("lumi"));
     ctx.waitUntil(stub.fetch("https://lumi.internal/ensure").then(() => undefined, () => undefined));
@@ -387,6 +398,8 @@ export default {
       return new Response("Lumi is running.", { status: 200 });
     }
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+    // GitHub's organisation webhook: welcome each pull request the moment it opens.
+    if (new URL(request.url).pathname === "/github") return onGitHub(request, env);
     const body = await request.text();
     if (!(await verify(request, body, env.DISCORD_PUBLIC_KEY))) return new Response("Bad signature", { status: 401 });
 
@@ -402,7 +415,7 @@ export default {
       return json(privately ? { type: 5, data: { flags: EPHEMERAL } } : { type: 5 }); // "Lumi is thinking…"
     };
 
-    // Confirm / Cancel on a planned change (the message is private to the asker).
+    // Confirm / Cancel buttons from before changes ran straight away; kept so old messages still work.
     if (interaction.type === 3) {
       const id = String(data.custom_id || "");
       const [kind, ...rest] = id.split(":");
