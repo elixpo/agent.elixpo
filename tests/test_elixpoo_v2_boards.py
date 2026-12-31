@@ -229,3 +229,26 @@ def test_follow_up_issues_and_sub_issues(model) -> None:
     _mention(api, _comment("@elixpoo open a follow-up issue for the docs and make this a sub-issue of #2"))
     assert ("POST", "/repos/elixpo/demo/issues/2/sub_issues", {"sub_issue_id": 70}) in api.requests
     assert "opened #99 (Write the docs)" in api.comments[-1]["body"]
+
+
+def test_recent_sweep_triages_only_items_created_in_the_window(model, monkeypatch) -> None:
+    seen: list[int] = []
+
+    async def triage(api, router, event, config, boards, *, may_comment):
+        seen.append((event.get("pull_request") or event.get("issue"))["number"])
+        return {"model_call": True, "board": "Dev"}
+
+    class ListApi(FakeApi):
+        async def _request(self, method, path, **kwargs):
+            assert kwargs["params"]["since"] == "2027-01-01T00:00:00Z"
+            return [
+                {"number": 1, "created_at": "2027-01-01T01:00:00Z", "user": HUMAN, "pull_request": {}},
+                {"number": 2, "created_at": "2026-11-01T00:00:00Z", "user": HUMAN},  # old, only updated
+                {"number": 3, "created_at": "2027-01-01T02:00:00Z", "user": {"login": "x[bot]", "type": "Bot"}},
+            ]
+
+    monkeypatch.setattr(cli, "triage_one", triage)
+    report = asyncio.run(cli.triage_sweep(ListApi(), None, CONFIG, FakeBoards(), org="elixpo", repos=["demo"],
+                                          limit=10, dry_run=False, since="2027-01-01T00:00:00Z"))
+    assert seen == [1] and report["count"] == 1
+    assert cli._since("") == "" and cli._since("3").endswith("Z")
