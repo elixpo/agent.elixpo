@@ -49,7 +49,7 @@ def quiet_model(monkeypatch):
     """Stub every model call and label write; the classification is set per test."""
     state = {"result": Classification(needs_human=True, human_message=ASK)}
 
-    async def classify(router, evidence, labels, fields):
+    async def classify(router, evidence, options):
         return state["result"]
 
     async def nothing(*args, **kwargs):
@@ -58,7 +58,6 @@ def quiet_model(monkeypatch):
     monkeypatch.setattr(cli, "classify", classify)
     monkeypatch.setattr(cli, "safety_check", nothing)
     monkeypatch.setattr(cli, "_ensure_and_apply_labels", nothing)
-    monkeypatch.setattr(cli, "_allowlists", lambda config: (set(), {}))
     return state
 
 
