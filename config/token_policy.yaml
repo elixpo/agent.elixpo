@@ -13,6 +13,7 @@ restricted_secrets:
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
     - elixpoo-triage.yml
+    - news-draft.yml
     - repository-standard-audit.yml
   ELIXPOO_GITHUB_DISCUSSIONS_TOKEN:
     - discussions.yml
