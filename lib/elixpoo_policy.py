@@ -20,15 +20,16 @@ _SOLVE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _METADATA = re.compile(
-    r"\b(title|description|body|labels?|assign\w*|reviewers?|review|milestone|project)\b",
+    r"\b(title|description|body|labels?|assign\w*|reviewers?|review|milestone|project|board|priority|type|"
+    r"close|reopen|lock|merge|transfer|move|draft|sub-?issues?|duplicate|status)\b",
     re.IGNORECASE,
 )
 
 CODING_REFUSAL_TEXT = (
     "Elixpoo doesn't change code directly: it never edits files, pushes commits, creates branches or opens "
-    "pull requests. A human contributor makes code changes. I can review this pull request, rewrite the title or "
-    "description, set labels and assignees, request reviews from maintainers, or outline a plan for whoever "
-    "picks this up."
+    "pull requests. A human contributor makes code changes. Everything else on an issue or pull request I can do: "
+    "review it, rewrite the title or description, set labels, assignees, reviewers, board, priority, type and "
+    "milestone, close, reopen or lock it, open follow-up issues, and merge or update a pull request that is ready."
 )
 
 DISCORD_INVITE = "https://discord.gg/PpUYZy65G8"

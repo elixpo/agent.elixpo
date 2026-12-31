@@ -24,7 +24,8 @@ Elixpoo v2 is Elixpo's organization-wide GitHub project-management agent. It cla
 - Authors may update their own title/body.
 - Labels, Project fields, milestones, state, locks, and other-user assignments require `triage` or stronger permission.
 - Self-assignment requires GitHub assignability.
-- Validate every label and Project field against `config/elixpoo_v2.yaml`.
+- Labels must exist in the repository or be managed in `config/elixpoo_v2.yaml`; boards, priorities and types come from `boards` there.
+- High-impact changes (close, merge, lock, transfer, branch update) run only when the member's own request names them.
 - Every public response includes the standard disclosure and an idempotency marker.
 
 ## Development
