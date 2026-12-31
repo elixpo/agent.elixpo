@@ -228,13 +228,15 @@ async def triage_one(
 
 
 async def triage_sweep(
-    api, router, config: dict, boards: Boards, *, org: str, repos: list[str], limit: int, dry_run: bool
+    api, router, config: dict, boards: Boards, *, org: str, repos: list[str], limit: int, dry_run: bool,
+    since: str = "",
 ) -> dict:
     """Triage every open issue and pull request in the organisation that is missing something.
 
     Items that already have a board, priority and type are skipped without a model call. Old
     items get no "needs information" comment. With dry_run nothing is written: it lists what is
-    missing.
+    missing. With `since` (ISO time) only items created since then are looked at: the scheduled
+    run that covers fork pull requests, whose own triage run gets no secrets.
     """
     cfg = BoardConfig.load(config)
     if not repos:
@@ -249,11 +251,15 @@ async def triage_sweep(
         while page <= 10:
             batch = (
                 await api._request(
-                    "GET", f"/repos/{org}/{name}/issues", params={"state": "open", "per_page": 100, "page": page}
+                    "GET",
+                    f"/repos/{org}/{name}/issues",
+                    params={"state": "open", "per_page": 100, "page": page, **({"since": since} if since else {})},
                 )
                 or []
             )
             for item in batch:
+                if since and str(item.get("created_at") or "") < since:
+                    continue
                 if is_bot_author(item.get("user")):
                     report["skipped"] += 1
                     continue
@@ -965,6 +971,15 @@ async def merge_memory_one(api, gist_api, router, event: dict, gist_id: str) -> 
     }
 
 
+def _since(hours: str) -> str:
+    """ISO time `hours` ago (GitHub's format), or "" for no limit."""
+    if not hours.strip():
+        return ""
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(hours=float(hours))).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 async def _run(mode: str) -> int:
     from lib.config import settings
     from lib.github.api import GitHubAPI
@@ -1018,6 +1033,7 @@ async def _run(mode: str) -> int:
                 repos=repos,
                 limit=int(os.getenv("SWEEP_LIMIT", "50") or 50),
                 dry_run=os.getenv("DRY_RUN", "true") != "false",
+                since=_since(os.getenv("SWEEP_SINCE_HOURS", "")),
             )
         elif mode == "mention":
             result = await mention_one(api, router, event, config, project)
