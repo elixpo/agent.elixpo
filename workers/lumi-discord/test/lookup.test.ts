@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { agentSystem, dropModeLabel, plan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { answerCard } from "../src/discord.ts";
-import { checkLookup, queueQueries, runLookup, searchItems, searchQuery } from "../src/lookup.ts";
+import { checkLookup, issueQuery, queueQueries, runLookup, searchItems, searchQuery } from "../src/lookup.ts";
 import { TEAM, TEAM_PINGS, member } from "../src/team.ts";
 
 const ENV = { POLLINATIONS_KEY: "pk", GITHUB_ORG: "elixpo" } as any;
@@ -52,6 +52,42 @@ describe("checkLookup", () => {
     assert.equal((checkLookup({ tool: "my_queue", user: "sparkly_eyes" }) as any).user, "anwe-ch");
     assert.equal((checkLookup({ tool: "find_prs", author: "me" }, "dasouvik122005") as any).author, "dasouvik122005");
   });
+
+  test("validates find_issues repo, label and unassigned", () => {
+    assert.deepEqual(checkLookup({ tool: "find_issues" }), {
+      tool: "find_issues",
+      repo: undefined,
+      label: undefined,
+      unassigned: true,
+    });
+    assert.equal((checkLookup({ tool: "find_issues", repo: "lixsketch" }) as any).repo, "sketch.elixpo");
+    assert.equal((checkLookup({ tool: "find_issues", repo: "sketch" }) as any).repo, "sketch.elixpo");
+    assert.equal((checkLookup({ tool: "find_issues", repo: "blogs" }) as any).repo, "blogs.elixpo");
+    assert.equal((checkLookup({ tool: "find_issues", repo: "elixpo/sketch.elixpo" }) as any).repo, "sketch.elixpo");
+    assert.match(String(checkLookup({ tool: "find_issues", repo: "not-a-repo" })), /don't know/);
+    assert.equal((checkLookup({ tool: "find_issues", label: "good first issue" }) as any).label, "good first issue");
+    for (const bad of ['x" org:evil', "a:b", "a/b", "a".repeat(51)]) {
+      assert.equal(typeof checkLookup({ tool: "find_issues", label: bad }), "string", bad);
+    }
+    assert.equal((checkLookup({ tool: "find_issues", label: "   " }) as any).label, undefined);
+    assert.equal((checkLookup({ tool: "find_issues", unassigned: false }) as any).unassigned, false);
+    assert.equal((checkLookup({ tool: "find_issues", unassigned: "false" }) as any).unassigned, false);
+    assert.equal((checkLookup({ tool: "find_issues" }) as any).unassigned, true);
+  });
+});
+
+test("issue queries", () => {
+  assert.equal(
+    issueQuery({ tool: "find_issues", unassigned: true }),
+    "is:issue is:open org:elixpo no:assignee",
+  );
+  assert.equal(
+    issueQuery({ tool: "find_issues", repo: "sketch.elixpo", label: "good first issue", unassigned: true }),
+    'is:issue is:open repo:elixpo/sketch.elixpo label:"good first issue" no:assignee',
+  );
+  const withAssigned = issueQuery({ tool: "find_issues", unassigned: false });
+  assert.equal(withAssigned, "is:issue is:open org:elixpo");
+  assert.ok(!withAssigned.includes("no:assignee"));
 });
 
 test("search queries", () => {
@@ -80,6 +116,16 @@ test("runLookup lists results and never throws", async () => {
   mock.restoreAll();
   mock.method(globalThis, "fetch", async () => { throw new Error("down"); });
   assert.match(await runLookup(ENV, { tool: "my_queue", user: "ez-vivek" }), /didn't answer/);
+});
+
+test("runLookup lists open issues with the issue prefix and URL", async () => {
+  mock.method(globalThis, "fetch", async () =>
+    new Response(JSON.stringify({ total_count: 1, items: [{
+      number: 42, title: "Add keyboard shortcut", html_url: "https://github.com/elixpo/sketch.elixpo/issues/42",
+      repository_url: "https://api.github.com/repos/elixpo/sketch.elixpo", updated_at: "2026-12-21T09:00:00Z",
+    }] })));
+  const out = await runLookup(ENV, { tool: "find_issues", repo: "sketch.elixpo", label: "good first issue", unassigned: true });
+  assert.match(out, /issue sketch\.elixpo#42 Add keyboard shortcut \(updated 2026-12-21\) https:\/\/github\.com\/elixpo\/sketch\.elixpo\/issues\/42/);
 });
 
 describe("plan", () => {
@@ -122,6 +168,7 @@ describe("plan", () => {
   test("lookups are offered to every tier", () => {
     assert.match(agentSystem("member"), /my_queue/);
     assert.match(agentSystem("member"), /find_prs/);
+    assert.match(agentSystem("member"), /find_issues/);
   });
 });
 
