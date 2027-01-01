@@ -186,14 +186,15 @@ export async function plan(env: Env, request: string, t: Tier, history = "", ask
       seenSourceUrls.add(url);
       sources.push({ label, url });
   };
-
+  const withSources = (text: string) =>
+  [dropModeLabel(text.trim()), formatSourcesLine(sources)].filter(Boolean).join("\n");
   for (let round = 1; round <= ROUNDS; round++) {
     const step = parsePlan(await chat(env, agentSystem(t), notes
       ? `${prompt}${looked()}\n\nRound ${round} of ${ROUNDS}. Look up more only if you still need it; otherwise give your final reply with no lookups.`
       : prompt, true));
     keep(step.actions);
     const reads = step.actions.filter(isLookup).slice(0, MAX_LOOKUPS);
-    if (!reads.length) return { reply: dropModeLabel(step.reply), actions: writes, digest };
+    if (!reads.length) return { reply: withSources(step.reply), actions: writes, digest };
     const results = await Promise.all(reads.map(async (raw) => {
       const l = checkLookup(raw, me?.github);
       const out = typeof l === "string" ? `Lookup skipped: ${l}` : await runLookup(env, l);
@@ -219,8 +220,8 @@ export async function plan(env: Env, request: string, t: Tier, history = "", ask
             out === "That source didn't answer in time.";
           if (!failed) {
             try {
-              const host = new URL(l.url).hostname.replace(/^www\./, "");
-              addSource(host, l.url);
+              const { hostname, pathname } = new URL(l.url);
+              addSource(hostname.replace(/^www\./, "") + pathname, l.url);
             } catch {
               addSource(l.url, l.url);
             }
@@ -236,17 +237,14 @@ export async function plan(env: Env, request: string, t: Tier, history = "", ask
     `${prompt}${looked()}\n\n` +
     "Answer the request now from ELIXPO CONTEXT and what you looked up. Link the file or page you used when it helps. " +
     "List pull requests as short bullets with repo#number, title and link. If something wasn't found, say so plainly. Keep the answer short.");
-  const baseReply = dropModeLabel(answer.trim());
-  const sourcesLine = formatSourcesLine(sources);
-  const reply = sourcesLine ? `${baseReply}\n${sourcesLine}` : baseReply;
-  return { reply, actions: writes, digest };
+  return { reply: withSources(answer), actions: writes, digest };
 
 }
  export type SourceRef = { label: string; url: string };
  export function formatSourcesLine(items: SourceRef[]): string {
   const picked = items.slice(0, 4);
   if (!picked.length) return "";
-  return `-# Sources: ${picked.map((s) => `${s.label} <${s.url}>`).join(" · ")}`;
+  return `-# Sources: ${picked.map((s) => `[${s.label}](<${s.url}>)`).join(" · ")}`;
 
 }
 

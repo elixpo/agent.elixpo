@@ -133,6 +133,10 @@ export async function runKnowledge(env: Env, k: Knowledge): Promise<string> {
       }).join("\n");
     }
     const res = await fetch(k.url, { headers: { "user-agent": UA, accept: "text/html,text/plain" }, signal: timeout, redirect: "follow" });
+    const end = new URL(res.url || k.url);
+    if (end.protocol !== "https:" || !(end.hostname === "elixpo.com" || end.hostname.endsWith(".elixpo.com"))) {
+      return `${k.url}: the site answered with a redirect outside elixpo.com.`;
+    }
     if (!res.ok) return `${k.url}: the site answered ${res.status}.`;
     const text = pageText(await res.text());
     return `${k.url}:\n${clip(text, READ_LIMIT)}`;

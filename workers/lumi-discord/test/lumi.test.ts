@@ -387,7 +387,7 @@ assert.equal(shortLines("Run it.\n```\nx. Y\n```"), "Run it.\n```\nx. Y\n```");
 assert.equal(shortLines("See https://gsoc.elixpo.com/ideas/ for v1.2 details."), "See https://gsoc.elixpo.com/ideas/ for v1.2 details.");
 
 describe("sources line", () => {
-  test("formats with Discord subtext prefix, angle brackets, deduplication, and cap of 4", () => {
+  test("formats with Discord subtext prefix, angle brackets, and cap of 4", () => {
     assert.equal(formatSourcesLine([]), "");
     const line = formatSourcesLine([
       { label: "agent.elixpo/ai.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/src/ai.ts" },
@@ -403,18 +403,34 @@ describe("sources line", () => {
     assert.doesNotMatch(line, /extra\.example\.com/);
   });
 
-  test("excludes failed and skipped read/web lookups from /ask reply", async () => {
-    const calls = mockNetwork({
-      reply: "Here is the answer.",
-      actions: [],
-      sources: [
-        { label: "missing.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/missing.ts", status: "error" },
-        { label: "skipped.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/skipped.ts", status: "skipped" },
-        { label: "ok.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/ok.ts", status: "ok" },
-      ],
+  test("lists only successful lookups, once each", async () => {
+    const read = (path: string) => ({ tool: "read", repo: "agent.elixpo", path });
+    const web = (url: string) => ({ tool: "web", url });
+    const rounds = [
+      { reply: "", actions: [read("ok.ts"), read("missing.ts"), web("https://example.com/skipped")] },
+      { reply: "", actions: [read("ok.ts"), web("https://elixpo.com/page"), web("https://sketch.elixpo.com/away")] },
+      { reply: "Here is the answer.", actions: [] },
+    ];
+    const calls: Call[] = [];
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (u.includes("pollinations")) return Response.json({ choices: [{ message: { content: JSON.stringify(rounds.shift()) } }] });
+      if (u.endsWith("/away")) {
+        const res = new Response("outside");
+        Object.defineProperty(res, "url", { value: "https://evil.test/" });
+        return res;
+      }
+      if (u.includes("missing.ts")) return new Response("Not Found", { status: 404 });
+      if (u.includes("ok.ts")) return new Response("export const ok = 1;");
+      if (u.startsWith("https://elixpo.com/")) return new Response("<p>Hello</p>", { headers: { "content-type": "text/html" } });
+      return Response.json({ id: "m1", channel_id: "c1" });
     });
     await send(ask("check sources"));
     const content = patched(calls).content as string;
-    assert.doesNotMatch(content, /missing\.ts|skipped\.ts/);
+    const line = content.split("\n").find((l) => l.startsWith("-# Sources: ")) ?? "";
+    assert.equal(line.match(/\/ok\.ts>/g)?.length, 1);
+    assert.match(line, /<https:\/\/elixpo\.com\/page>/);
+    assert.doesNotMatch(line, /missing\.ts|example\.com|away/);
   });
 });
