@@ -1,0 +1,32 @@
+{
+  "date": "2027-01-01",
+  "status": "draft",
+  "kind": "greeting",
+  "reason": "today is New Year",
+  "theme": "new-year",
+  "direction": {
+    "activity": "cosy-outdoors",
+    "project": "elixpo",
+    "scene": "Lumi stands in a softly glowing outdoor spot, holding a warm mug as string lights twinkle above.",
+    "title": "Happy New Year",
+    "subtitle": "From the Elixpo team, come see the glow on our sites and enjoy the celebration.",
+    "notes": [
+      "Lights run 25 Dec-4 Jan",
+      "Switches off after"
+    ]
+  },
+  "sources": [],
+  "prs": [],
+  "caption_lint": [],
+  "models": {
+    "image": "microsoft/mai-image-2.7-flash",
+    "text": "openai/gpt-5.4-nano"
+  },
+  "image_usage": {
+    "x-usage-completion-image-tokens": "1020",
+    "x-usage-prompt-image-tokens": "506",
+    "x-usage-prompt-text-tokens": "676"
+  },
+  "prompt": "hand-drawn storybook illustration, soft brown ink linework, warm gouache and watercolour fill, light paper grain, gentle hand-coloured shading, cosy and friendly, 16:9 landscape. Lumi, the Elixpo panda (she/her): round chubby kawaii body, warm cream-white fur (#F0EEE8), dark patches (#262630) on round ears, eyes and limbs, big closed happy eyes or bright round eyes, rosy pink cheeks (#FF5D68), small smile, and a small round red badge (#DC3C32) on her chest with a clean white letter E, always visible, even over clothing. She stands upright in the centre foreground, about one third of the image height, wearing the theme's outfit. Always a panda: never a bear, cat, fox or dog. Exactly one panda in the whole picture, and it is Lumi: no second panda, panda toy, panda snowman or panda statue. Outfit: gold party hat and a cosy blue sweater. The moment: Lumi stands in a softly glowing outdoor spot, holding a warm mug as string lights twinkle above.. In this picture: Lumi waving from the front door of a cosy cottage, with touches of #0B623C. Setting: a garden at golden dusk under a soft peach and lilac sky, gentle sparklers far away. Around her: string lights, confetti, small paper lanterns, a calendar page turning to the new year. Small friends: an owl, fireflies. Palette: cream, gold, peach, lilac, warm white. Background: warm ivory sky (#FFF8EB) fading to the season's ground colour; always light. Composition: Lumi in the centre, her head below the top third; framing elements (trees, plants, props) on the left and right edges; one or two small animal friends near Lumi; plain, empty ground in the bottom-left corner. Lighting: soft daylight, warm glow from lanterns or lights where the theme has them. Mood: a fresh start and thanks for the year. Text in the picture: a curved parchment ribbon banner across the top centre, lettered \"Happy New Year\"; just below the ribbon, in smaller lettering, \"From the Elixpo team, come see the glow on our sites and enjoy the celebration.\"; a small wooden sign on the left edge, lettered \"Lights run 25 Dec-4 Jan\"; a small wooden sign on the right edge, lettered \"Switches off after\"; small neat lettering in the bottom-right corner, \"elixpo.com\". All lettering in warm dark brown (#3B2A20) rounded hand-drawn storybook lettering, clean and easy to read, spell every requested title, subtitle, and any exact text explicitly requested in the scene exactly as written, clearly and legibly. Do not omit requested in-scene text. Do not invent additional words; surfaces without requested wording stay blank. The only other lettering is the white E on Lumi's badge. Leave the bottom-left corner plain. Avoid: photorealism, 3D render, anime shading, glossy plastic look, neon, harsh shadows, dark, navy or black backgrounds, watermarks, real people's faces, a second panda, weapons.",
+  "reference": "https://raw.githubusercontent.com/elixpo/agent.elixpo/main/brand/references/cozy-winter-2026.jpg"
+}
