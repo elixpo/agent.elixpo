@@ -52,17 +52,29 @@ and `security-gates.yml` runs it on pushes and on a schedule.
   - Fork PRs get no secrets, so they are skipped.
   - Bot-authored items (Dependabot, rollout PRs, elixpoo's own) are skipped
     before any model call.
-- **Model:** one `triage` call classifies the item into labels and Project
-  fields. The allowed values come from `config/elixpoo_v2.yaml`, and anything
-  outside that allowlist is dropped in code.
+- **Already triaged costs nothing:** an item that already has a board, a
+  priority and a type (set by anyone) gets no model call. Values a person set
+  are never changed; triage only fills what is empty.
+- **Model:** otherwise one `triage` call picks the board (Bugs, Feature,
+  Support or Dev), the type, the priority and up to two area labels. The
+  choices come from `boards` and `labels` in `config/elixpoo_v2.yaml`; anything
+  else is dropped in code.
 - **Output:**
-  - Labels and Project fields.
+  - The item on its board (org Projects 2, 3, 4, 5) with Status (Todo for
+    issues, In Progress for PRs) and Priority filled.
+  - The board label (BUGS, FEATURE, SUPPORT, DEV), the priority label (URGENT,
+    HIGH, MEDIUM, LOW), the type label (TYPE: BUG, ...) and area labels;
+    `needs-triage` is removed.
+  - For issues, the org issue type (Bug, Feature, Task).
   - A comment only on a **human-authored issue**, only when the author must
     supply missing information, and **at most once per issue**. That comment
     passes the `safety` gate before it is posted.
   - Pull requests never get a triage comment.
 - **Cache:** results are cached by content in the shared TTL cache for 7 days,
   so an edit that changes nothing re-uses the earlier answer.
+- **Existing items:** the `Elixpoo triage sweep` workflow (manual) runs the same
+  rules over every open issue and PR in the org. Its default dry run only lists
+  what is missing. A sweep posts no comments.
 
 ### `@elixpoo` mentions: org members only
 
@@ -86,17 +98,32 @@ Elixpo repository that has the mentions caller.
     call. Elixpoo doesn't change code directly: it never edits files, pushes
     commits, creates branches or opens pull requests.
 - **Model:** one `repository_agent` call plans the action. An org member can
-  ask for any combination of:
-  - a new **title** or rewritten **description** (on issues and PRs),
-  - **labels** (from the allowlist in `config/elixpoo_v2.yaml`), **assignees**
-    and **Project fields**,
-  - **review requests**: Elixpoo requests a review from maintainers and tags
-    them,
+  ask for anything GitHub allows on an issue or PR except changing code:
+  - a new **title** or rewritten **description**,
+  - **labels** (any label that exists in the repository, or a managed one),
+    **assignees** and **reviewers** (add or remove),
+  - **board**, board **status** and **priority**, issue **type**, **milestone**,
+  - **close** (completed, not planned, duplicate), **reopen**, **lock** or
+    **unlock**,
+  - **sub-issues** (make this a sub-issue of #N, or add #N under it) and new
+    **follow-up issues**,
+  - **transfer** an issue to another org repository,
+  - on PRs: **draft** or **ready for review**, **update the branch**, **re-run
+    failed checks**, **merge** (only when GitHub reports it mergeable),
   - a **review** of the pull request (see below), or an answer or summary.
-- **Code-side guards:** reviewers and assignees must be in `maintainers` in
-  `config/elixpoo_v2.yaml`, and a PR's author is never requested as its own
-  reviewer. Answers and summaries never change anything. Unchanged titles and
-  descriptions are not rewritten.
+- **Code-side guards:**
+  - Closing, reopening, locking, merging, transferring, branch updates,
+    re-runs, draft changes, sub-issues and new issues run only when the
+    member's own request says so in words; text in the issue or thread can't
+    trigger them.
+  - Assignees and reviewers must be maintainers, the member who asked, or a
+    login written in the request. A PR's author is never its own reviewer.
+  - Labels the model invents are dropped. Answers and summaries never change
+    anything. Unchanged titles and descriptions are not rewritten.
+  - Each change runs on its own; the reply lists what was done and, for
+    anything GitHub refused, its reason.
+  - Merging, updating a branch and re-running checks need Contents and Actions
+    write on `ELIXPOO_GITHUB_AGENTIC_TOKEN`.
 - **Output:** one reply after the `safety` gate. When something changed, the
   reply is built in code from what was actually applied, such as "Updated the
   title and requested a review from @ez-vivek.", so it can't claim a change

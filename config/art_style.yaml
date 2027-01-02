@@ -14,9 +14,10 @@
 #      festival or Elixpo event whose window contains today), otherwise the current season.
 #      Theme ids match the ids in festivals.yaml; `birthday` covers every birthday.
 #   3. One project motif from `projects`, when the news is about a project.
-#   4. The news itself, described as one small scene (`scene` below).
-# Missing pieces are skipped, never invented. Text and the logo are added in code (see
-# `lettering`); the only letter the model draws is the E on Lumi's chest badge.
+#   4. The news itself, described as one small scene (`scene` below). Quoted strings in the
+#      scene are promoted into a dedicated, verbatim lettering brief before prompt truncation.
+# Missing pieces are skipped, never invented. In model lettering mode, the image model renders
+# the title, subtitle, notes, URL and quoted scene copy; the pipeline adds only the Elixpo lockup.
 
 version: 1
 

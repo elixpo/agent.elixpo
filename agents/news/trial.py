@@ -82,6 +82,18 @@ def _run_dir(kind: str, model: str) -> Path:
     return path
 
 
+def _image_run_dir(kind: str, model: str, output_dir: str | None) -> Path:
+    """Create an image run folder under an optional caller-selected output directory."""
+    if not output_dir:
+        return _run_dir(kind, model)
+    root = Path(output_dir).expanduser()
+    if not root.is_absolute():
+        root = settings.root / root
+    path = root / f"{datetime.now():%Y%m%d-%H%M%S}-{kind}-{_slug(model)}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _fail(response: httpx.Response) -> None:
     sys.exit(f"Pollinations {response.status_code}: {response.text[:800]}")
 
@@ -633,7 +645,7 @@ def _image_setup(args, news: dict | None = None) -> tuple[art.Theme, dict, str, 
     prompt = art.image_prompt(theme, project=direction.get("project"), scene=direction.get("scene") or "",
                               activity=direction.get("activity"), style=style, title=direction.get("title") or "",
                               subtitle=direction.get("subtitle") or "", notes=direction.get("notes") or [],
-                              url=args.url)
+                              url=args.url, format_override=getattr(args, "format_override", None))
     if args.reference == "none":
         reference = None
     elif args.reference == "auto":
@@ -657,7 +669,7 @@ def _describe(result: dict) -> str:
 def cmd_image(args) -> None:
     entry = _check_free("image", args.model, args.allow_paid)
     theme, direction, prompt, reference = _image_setup(args)
-    out = _run_dir("image", args.model)
+    out = _image_run_dir("image", args.model, args.output_dir)
     (out / "prompt.txt").write_text(prompt + "\n")
     results = []
     for index in range(args.count):
@@ -1029,6 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--activity", choices=sorted(style["activities"]), help="default cosy-outdoors")
         p.add_argument("--project", choices=sorted(style["projects"]))
         p.add_argument("--scene", default="", help="what Lumi is doing because of the news")
+        p.add_argument("--format-override", help="override the configured image composition, e.g. '9:16 portrait'")
 
     def render_args(p):
         prompt_args(p)
@@ -1046,6 +1059,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--subtitle", default="")
         p.add_argument("--note", action="append", help="small context note, up to two")
         p.add_argument("--url", default="", help="bottom-right url; default elixpo.com")
+        p.add_argument("--output-dir", help="parent folder for generated image run (default news-trials/)")
 
     auto = sub.add_parser("auto", help="decide today's post: greeting, announcement, roundup, ecosystem or quiet")
     auto.add_argument("--date", help="YYYY-MM-DD; default today")

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { agentSystem, dropModeLabel, plan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { answerCard } from "../src/discord.ts";
-import { checkLookup, queueQueries, runLookup, searchQuery } from "../src/lookup.ts";
+import { checkLookup, queueQueries, runLookup, searchItems, searchQuery } from "../src/lookup.ts";
 import { TEAM, TEAM_PINGS, member } from "../src/team.ts";
 
 const ENV = { POLLINATIONS_KEY: "pk", GITHUB_ORG: "elixpo" } as any;
@@ -144,4 +144,40 @@ test("a digest request comes back on its own, never as a GitHub write", async ()
   assert.deepEqual(p.digest, { do: "on", github: "octocat" });
   assert.deepEqual(p.actions, []);
   assert.match(agentSystem("member"), /MORNING DIGEST/);
+});
+
+describe("searchItems cache", () => {
+  test("reuses the same search for two minutes and separates different URLs", async () => {
+    const entries = new Map<string, Response>();
+    const cache = {
+      async match(url: string) { return entries.get(url)?.clone(); },
+      async put(url: string, response: Response) { entries.set(url, response); },
+    };
+    const fetch = mock.method(globalThis, "fetch", async () => Response.json({ items: [{ number: 1 }], total_count: 5 }));
+    const env = { ...ENV, GITHUB_TOKEN: "secret-token" };
+    const search = (n = 10) => searchItems(env, "org:elixpo is:public", n, "updated", cache);
+    assert.deepEqual(await search(), { items: [{ number: 1 }], total: 5 });
+    assert.deepEqual(await search(), { items: [{ number: 1 }], total: 5 });
+    assert.equal(fetch.mock.callCount(), 1);
+    const [[key, entry]] = entries;
+    assert.equal(key, fetch.mock.calls[0].arguments[0]);
+    assert.ok(!key.includes(env.GITHUB_TOKEN));
+    assert.equal(entry.headers.get("cache-control"), "max-age=120");
+    await search(5);
+    assert.equal(fetch.mock.callCount(), 2);
+  });
+
+  test("never stores failed searches and tolerates unavailable cache storage", async () => {
+    const cache = {
+      async match() { throw new Error("unavailable"); },
+      put: mock.fn(async () => { throw new Error("full"); }),
+    };
+    const search = () => searchItems(ENV, "org:elixpo", 10, "updated", cache);
+    const fetch = mock.method(globalThis, "fetch", async () => Response.json({ items: [] }));
+    fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403 }));
+    assert.equal(await search(), null);
+    assert.equal(cache.put.mock.callCount(), 0);
+    assert.deepEqual(await search(), { items: [], total: 0 });
+    assert.equal(cache.put.mock.callCount(), 1);
+  });
 });

@@ -94,10 +94,23 @@ export async function runLookup(env: Env, l: Lookup | Queue | Knowledge, now = D
   return search(env, searchQuery(l, now), head, l.state === "merged" ? "merged" : "created");
 }
 
+type SearchCache = Pick<Cache, "match" | "put">;
+
 /** One GitHub issue search over public Elixpo; null when GitHub didn't answer. */
-export async function searchItems(env: Env, q: string, n = 10, sort = "updated"): Promise<{ items: Json[]; total: number } | null> {
+export async function searchItems(
+  env: Env, q: string, n = 10, sort = "updated",
+  cache: SearchCache | undefined = typeof caches === "undefined" ? undefined : caches.default,
+): Promise<{ items: Json[]; total: number } | null> {
+  const url = `https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=${sort}&order=desc&per_page=${n}`;
   try {
-    const res = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=${sort}&order=desc&per_page=${n}`, {
+    const hit = await cache?.match(url);
+    if (hit?.ok) return await hit.json();
+  } catch {
+    // Cache misses and unreadable entries both fall through to GitHub.
+  }
+
+  try {
+    const res = await fetch(url, {
       headers: {
         accept: "application/vnd.github+json",
         "user-agent": UA,
@@ -108,7 +121,13 @@ export async function searchItems(env: Env, q: string, n = 10, sort = "updated")
     if (!res.ok) return null;
     const data = (await res.json()) as Json;
     const items: Json[] = Array.isArray(data.items) ? data.items : [];
-    return { items, total: Number(data.total_count) || items.length };
+    const result = { items, total: Number(data.total_count) || items.length };
+    if (cache && Array.isArray(data.items) && !data.incomplete_results) {
+      // Store just the parsed result, without GitHub headers or credentials.
+      const entry = Response.json(result, { headers: { "Cache-Control": "max-age=120" } });
+      await cache.put(url, entry).catch(() => {}); // A cache failure must not discard a good answer.
+    }
+    return result;
   } catch {
     return null;
   }

@@ -192,6 +192,20 @@ def _quoted(text: str) -> str:
     return '"' + " ".join(text.replace('"', "'").split()) + '"'
 
 
+def _scene_copy(scene: str) -> tuple[str, list[str]]:
+    """Separate explicitly quoted artwork copy from visual direction.
+
+    Scene descriptions are intentionally short, but exact copy often appears at the end of a
+    detailed direction. Extract it before applying the visual-word cap so the model sees every
+    requested phrase instead of silently losing the facts that matter most.
+    """
+    pattern = re.compile(r"\"([^\"]+)\"|'([^']+)'")
+    exact_copy = [next(value for value in match.groups() if value is not None).strip()
+                  for match in pattern.finditer(scene)]
+    visual_scene = pattern.sub("", scene)
+    return " ".join(visual_scene.split()), exact_copy
+
+
 def lettering_clause(style: dict, title: str = "", subtitle: str = "", notes: list[str] | tuple = (),
                      url: str = "") -> str:
     """What the model letters into the scene (mode `model`), or the no-text rule otherwise."""
@@ -208,14 +222,15 @@ def lettering_clause(style: dict, title: str = "", subtitle: str = "", notes: li
         parts.append(f"a small wooden sign on the {side} edge, lettered {_quoted(note)}")
     parts.append(f"small neat lettering in the bottom-right corner, {_quoted(url)}")
     return (f"Text in the picture: {'; '.join(parts)}. All lettering in {' '.join(cfg['style'].split())}, "
-            "spelled exactly as quoted, every letter clear. No other words anywhere, not even on screens, "
-            "books or boxes; the only other lettering is the white E on Lumi's badge. Leave the bottom-left "
-            "corner plain.")
+            "spell every requested title, subtitle, and any exact text explicitly requested in the scene "
+            "exactly as written, clearly and legibly. Do not omit requested in-scene text. Do not invent "
+            "additional words; surfaces without requested wording stay blank. The only other lettering is "
+            "the white E on Lumi's badge. Leave the bottom-left corner plain.")
 
 
 def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", activity: str | None = None,
                  style: dict | None = None, title: str = "", subtitle: str = "",
-                 notes: list[str] | tuple = (), url: str = "") -> str:
+                 notes: list[str] | tuple = (), url: str = "", format_override: str | None = None) -> str:
     """The full image prompt: base style, theme, activity, project motif, then the news scene."""
     style = style or load_style()
     base = style["base"]
@@ -232,10 +247,28 @@ def image_prompt(theme: Theme, *, project: str | None = None, scene: str = "", a
         setting = f"Setting: {act['setting']}, dressed up for {theme.name} with a few touches of: {art['scene']}."
         around = f"Around her: {', '.join(act['props'])}, plus one or two of {', '.join(art['props'])}."
     # Most important first: some models read only the start of a long prompt.
-    parts = [f"{base['medium']}, {base['format']}.", f"{base['mascot']} Outfit: {art['outfit']}."]
+    image_format = format_override or base["format"]
+    parts = [f"{base['medium']}, {image_format}.", f"{base['mascot']} Outfit: {art['outfit']}."]
     if scene:
-        words = scene.split()
-        parts.append(f"The moment: {' '.join(words[:style['scene']['max_words']])}.")
+        visual_scene, exact_copy = _scene_copy(scene)
+        words = visual_scene.split()
+        if exact_copy:
+            copy_lines = "; ".join(_quoted(line) for line in exact_copy)
+            parts.append(
+                "Critical exact lettering for the scene: reproduce every quoted line below "
+                "verbatim, preserving spelling, capitalization, numbers, punctuation and symbols: "
+                f"{copy_lines}. Put each phrase on its own clearly separated line on the "
+                "specified sign or board. Fit the complete copy legibly; do not paraphrase, "
+                "replace, omit, duplicate, reorder, or invent any facts or words. These phrases "
+                "are the required visible copy, not suggestions."
+            )
+        if words:
+            # Keep all visual placement instructions when the scene contains exact copy. The
+            # shorter cap remains useful for ordinary scenes, but would otherwise discard the
+            # very directions (e.g. sign angle and character placement) needed to render a copy
+            # dense board legibly.
+            visual_limit = len(words) if exact_copy else style["scene"]["max_words"]
+            parts.append(f"The moment: {' '.join(words[:visual_limit])}.")
     if project:
         motif = style["projects"][project]
         parts.append(f"In this picture: {motif['motif']}, with touches of {motif['color']}.")

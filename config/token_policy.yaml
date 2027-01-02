@@ -4,6 +4,8 @@ restricted_secrets:
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
     - elixpoo-pr-welcome.yml
+    - elixpoo-triage-recent.yml
+    - elixpoo-triage-sweep.yml
     - elixpoo-triage.yml
     - gist-custodian.yml
   ELIXPO_POLLINATIONS_API_KEY:
@@ -12,12 +14,17 @@ restricted_secrets:
     - elixpo-ci.yml
     - elixpoo-mentions.yml
     - elixpoo-merge-memory.yml
+    - elixpoo-triage-recent.yml
+    - elixpoo-triage-sweep.yml
     - elixpoo-triage.yml
+    - news-draft.yml
     - repository-standard-audit.yml
   ELIXPOO_GITHUB_DISCUSSIONS_TOKEN:
     - discussions.yml
   ELIXPOO_GITHUB_PROJECT_TOKEN:
     - elixpoo-mentions.yml
+    - elixpoo-triage-recent.yml
+    - elixpoo-triage-sweep.yml
     - elixpoo-triage.yml
   ELIXPOO_GIST_AGENTIC_TOKEN:
     - cache-janitor.yml

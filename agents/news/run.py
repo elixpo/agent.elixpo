@@ -6,6 +6,11 @@
     python -m agents.news.run --ref elixpo/crumb.elixpo@v1.9.0   # skip deciding: post this release
     python -m agents.news.run --ref elixpo/agent.elixpo#86       # or this merged PR
     python -m agents.news.run --greeting                         # a greeting for today's festival
+    python -m agents.news.run --occasions-only   # only a greeting, and only on an occasion's actual day
+
+Scheduled by .github/workflows/news-draft.yml: a full run once a week (the roundup weekday in
+config/news_sources.yaml) and an occasions-only check on the other days, so festivals and birthdays
+still get their post on the day without a model call on ordinary days.
 
 Steps:
   1. Worktree: a temporary git worktree on origin/main, so the caller's checkout is never touched.
@@ -189,11 +194,39 @@ def festival_greeting(day: date) -> plan.Decision:
     return plan.Decision("greeting", f"chosen by hand: {theme.name} greeting", theme=theme.id)
 
 
+def greeted(posts: Path, day: date) -> bool:
+    """True when a greeting for `day` is already on main or waiting in an open news/* draft."""
+    for meta in posts.glob("*/post.json"):
+        try:
+            data = json.loads(meta.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if data.get("kind") == "greeting" and data.get("date") == day.isoformat():
+            return True
+    return False
+
+
+def occasion_greeting(day: date, worktree: Path | None) -> plan.Decision:
+    """A greeting when `day` is an occasion's actual day and none was drafted yet; else a quiet day."""
+    occasion = art.occasion_on(day)
+    if occasion is None:
+        return plan.Decision("quiet", "occasions only: no occasion today")
+    posted_dir = known_posts(worktree)
+    try:
+        if greeted(posted_dir, day):
+            return plan.Decision("quiet", f"occasions only: {occasion.name} greeting already drafted")
+    finally:
+        shutil.rmtree(posted_dir, ignore_errors=True)
+    return plan.Decision("greeting", f"today is {occasion.name}", theme=occasion.id)
+
+
 def run(day: date, *, open_pull_request: bool, judge_model: str, director: str, image_model: str,
-        ref: str = "", greeting: bool = False) -> int:
+        ref: str = "", greeting: bool = False, occasions_only: bool = False) -> int:
     with main_worktree() if open_pull_request else _no_worktree() as worktree:
         if greeting:
             decision = festival_greeting(day)
+        elif occasions_only:
+            decision = occasion_greeting(day, worktree)
         elif ref:
             decision = chosen(ref)
         else:
@@ -242,13 +275,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-pr", action="store_true", help="write the post locally; no branch, push or PR")
     parser.add_argument("--ref", default="", help="skip deciding and post this: owner/repo@tag or owner/repo#N")
     parser.add_argument("--greeting", action="store_true", help="skip deciding: a greeting for today's festival")
+    parser.add_argument("--occasions-only", action="store_true",
+                        help="post only on an occasion's actual day (a greeting); otherwise a quiet day, no model call")
     parser.add_argument("--judge", default=JUDGE)
     parser.add_argument("--director", default=DIRECTOR)
     parser.add_argument("--image-model", default=trial.DEFAULT_IMAGE_MODEL)
     args = parser.parse_args(argv)
     day = date.fromisoformat(args.date) if args.date else date.today()
     return run(day, open_pull_request=not args.no_pr, judge_model=args.judge, director=args.director,
-               image_model=args.image_model, ref=args.ref, greeting=args.greeting)
+               image_model=args.image_model, ref=args.ref, greeting=args.greeting,
+               occasions_only=args.occasions_only)
 
 
 if __name__ == "__main__":
