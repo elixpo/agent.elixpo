@@ -183,16 +183,16 @@ export async function runKnowledge(env: Env, k: Knowledge): Promise<string> {
         return `- ${it.repository?.name}/${it.path}${match ? `: ${clip(match, 160)}` : ""}`;
       }).join("\n");
     }
-    const res = await fetch(k.url, { headers: { "user-agent": UA, accept: "text/html,text/plain" }, signal: timeout, redirect: "follow" });
-    if (res.url) {
-      let finalUrl: URL;
-      try {
-        finalUrl = new URL(res.url);
-      } catch {
-        return `${k.url} leads off elixpo.com, so I didn't read it.`;
-      }
-      if (!isElixpoUrl(finalUrl)) return `${k.url} leads off elixpo.com, so I didn't read it.`;
-    }
+        const res = await fetch(k.url, { headers: { "user-agent": UA, accept: "text/html,text/plain" }, signal: timeout, redirect: "follow" });
+        if (res.url) {
+          let finalUrl: URL;
+          try {
+            finalUrl = new URL(res.url);
+          } catch {
+            return `${k.url} leads off elixpo.com, so I didn't read it.`;
+          }
+          if (!isElixpoUrl(finalUrl)) return `${k.url} leads off elixpo.com, so I didn't read it.`;
+        }
     if (!res.ok) return `${k.url}: the site answered ${res.status}.`;
     const text = pageText(await res.text());
     return `${k.url}:\n${clip(text, READ_LIMIT)}`;

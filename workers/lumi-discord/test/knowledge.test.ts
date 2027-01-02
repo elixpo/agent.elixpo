@@ -156,7 +156,7 @@ describe("the loop", () => {
     assert.equal(prompts.length, 3);
     assert.match(prompts[1], /Round 2 of 3/);
     assert.match(prompts[2], /docs\/install\.md/);
-    assert.equal(p.reply, "Run the installer from docs/install.md.");
+    assert.equal(p.reply, "Run the installer from docs/install.md.\n-# Sources: [crumb.elixpo/install.md](<https://github.com/elixpo/crumb.elixpo/blob/HEAD/docs/install.md>)");
   });
 
   test(`after ${ROUNDS} rounds she has to answer; writes from any round are kept once`, async () => {
@@ -170,7 +170,8 @@ describe("the loop", () => {
     const p = await plan(ENV, "tell me everything", "admin");
     assert.equal(prompts.length, ROUNDS + 1);
     assert.match(prompts.at(-1)!, /Answer the request now/);
-    assert.equal(p.reply, "Here's what I found.");
+    assert.match(p.reply, /^Here's what I found\./);
+    assert.match(p.reply, /-# Sources: \[crumb\.elixpo\/README\.md\]\(<https:\/\/github\.com\/elixpo\/crumb\.elixpo\/blob\/HEAD\/README\.md>\)/);
     assert.deepEqual(p.actions, [write]);
   });
 });

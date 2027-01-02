@@ -2,8 +2,7 @@
 // fetch is mocked; no keys are needed. Run with `npm test`.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
-
-import { ASK_SYSTEM, agentSystem, parsePlan } from "../src/ai.ts";
+import { ASK_SYSTEM, agentSystem, formatSourcesLine, parsePlan } from "../src/ai.ts";
 import { CONTEXT } from "../src/context.ts";
 import { MOD_LOG, actionsFrom, check, neutralise, tier, toolsFor } from "../src/github.ts";
 import worker, { confirmMessage } from "../src/index.ts";
@@ -404,3 +403,52 @@ assert.equal(shortLines("Wassup! I'm Lumi. What are you up to?"), "Wassup!\nI'm 
 assert.equal(shortLines("- one. Two\n- three"), "- one. Two\n- three");
 assert.equal(shortLines("Run it.\n```\nx. Y\n```"), "Run it.\n```\nx. Y\n```");
 assert.equal(shortLines("See https://gsoc.elixpo.com/ideas/ for v1.2 details."), "See https://gsoc.elixpo.com/ideas/ for v1.2 details.");
+
+describe("sources line", () => {
+  test("formats with Discord subtext prefix, angle brackets, and cap of 4", () => {
+    assert.equal(formatSourcesLine([]), "");
+    const line = formatSourcesLine([
+      { label: "agent.elixpo/ai.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/src/ai.ts" },
+      { label: "agent.elixpo/ai.ts", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/src/ai.ts" },
+      { label: "docs.elixpo.org", url: "https://docs.elixpo.org/guide" },
+      { label: "agent.elixpo/README.md", url: "https://github.com/elixpo/agent.elixpo/blob/HEAD/README.md" },
+      { label: "github.com", url: "https://github.com/elixpo" },
+      { label: "extra.example.com", url: "https://extra.example.com" },
+    ]);
+    assert.ok(line.startsWith("-# Sources: "));
+    assert.doesNotMatch(line, /^- Sources:/m);
+    assert.match(line, /<https:\/\/github\.com\/elixpo\/agent\.elixpo\/blob\/HEAD\/src\/ai\.ts>/);
+    assert.doesNotMatch(line, /extra\.example\.com/);
+  });
+
+  test("lists only successful lookups, once each", async () => {
+    const read = (path: string) => ({ tool: "read", repo: "agent.elixpo", path });
+    const web = (url: string) => ({ tool: "web", url });
+    const rounds = [
+      { reply: "", actions: [read("ok.ts"), read("missing.ts"), web("https://example.com/skipped")] },
+      { reply: "", actions: [read("ok.ts"), web("https://elixpo.com/page"), web("https://sketch.elixpo.com/away")] },
+      { reply: "Here is the answer.", actions: [] },
+    ];
+    const calls: Call[] = [];
+    mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      calls.push({ url: u, method: init?.method || "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (u.includes("pollinations")) return Response.json({ choices: [{ message: { content: JSON.stringify(rounds.shift()) } }] });
+      if (u.endsWith("/away")) {
+        const res = new Response("outside");
+        Object.defineProperty(res, "url", { value: "https://evil.test/" });
+        return res;
+      }
+      if (u.includes("missing.ts")) return new Response("Not Found", { status: 404 });
+      if (u.includes("ok.ts")) return new Response("export const ok = 1;");
+      if (u.startsWith("https://elixpo.com/")) return new Response("<p>Hello</p>", { headers: { "content-type": "text/html" } });
+      return Response.json({ id: "m1", channel_id: "c1" });
+    });
+    await send(ask("check sources"));
+    const content = patched(calls).content as string;
+    const line = content.split("\n").find((l) => l.startsWith("-# Sources: ")) ?? "";
+    assert.equal(line.match(/\/ok\.ts>/g)?.length, 1);
+    assert.match(line, /<https:\/\/elixpo\.com\/page>/);
+    assert.doesNotMatch(line, /missing\.ts|example\.com|away/);
+  });
+});
